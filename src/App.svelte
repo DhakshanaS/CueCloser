@@ -608,7 +608,6 @@
     <ClientBar
       client={settings.clientFile}
       {clients}
-      {listening}
       notes={callNotes}
       onRefresh={() => void refreshClients()}
       onSelect={(file) => void clientAction(hud.selectClient(file))}

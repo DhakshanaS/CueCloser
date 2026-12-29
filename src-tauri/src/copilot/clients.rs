@@ -56,19 +56,41 @@ pub fn list(kb_dir: &Path) -> Vec<String> {
     names
 }
 
-/// What was said on one call with one client.
-pub struct CallRecord {
+/// The file that gets the notes of a call.
+#[derive(Clone)]
+struct ClientFile {
     kb_dir: PathBuf,
-    client: String,
+    name: String,
+}
+
+impl ClientFile {
+    /// `None` when no client is picked or the knowledge base is missing.
+    fn picked(settings: &AppSettings) -> Option<Self> {
+        let name = settings.client_file.clone();
+        if !is_client_file(&name) {
+            return None;
+        }
+        let kb_dir = kb::find_dir(&settings.sales_kb_dir).ok()?;
+        Some(Self { kb_dir, name })
+    }
+
+    fn path(&self) -> PathBuf {
+        self.kb_dir.join(CLIENTS_DIR).join(&self.name)
+    }
+}
+
+/// What was said on one call.
+pub struct CallRecord {
+    /// Can be picked or changed until the call ends.
+    client: Mutex<Option<ClientFile>>,
     started: DateTime<Local>,
     lines: Mutex<Vec<(Speaker, String)>>,
 }
 
 impl CallRecord {
-    fn new(kb_dir: PathBuf, client: String) -> Self {
+    fn new(client: Option<ClientFile>) -> Self {
         Self {
-            kb_dir,
-            client,
+            client: Mutex::new(client),
             started: Local::now(),
             lines: Mutex::new(Vec::new()),
         }
@@ -126,24 +148,22 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl CallNotes {
-    /// Starts the record of a new call. Without a client nothing is recorded.
+    /// Starts the record of a new call. The client can still be picked later.
     pub fn begin(&self, settings: &AppSettings) {
-        let client = settings.client_file.clone();
-        let record = (is_client_file(&client))
-            .then(|| kb::find_dir(&settings.sales_kb_dir).ok())
-            .flatten()
-            .map(|dir| Arc::new(CallRecord::new(dir, client)));
-        lock(&self.inner).current = record;
+        let record = CallRecord::new(ClientFile::picked(settings));
+        lock(&self.inner).current = Some(Arc::new(record));
+    }
+
+    /// The user picked another client, or none. The whole running call then belongs to it.
+    pub fn pick(&self, settings: &AppSettings) {
+        if let Some(record) = self.current() {
+            *lock(&record.client) = ClientFile::picked(settings);
+        }
     }
 
     /// The record of the running call. The speech listener keeps it until its last turn.
     pub fn current(&self) -> Option<Arc<CallRecord>> {
         lock(&self.inner).current.clone()
-    }
-
-    /// The client of the running call, which stays the same until the call ends.
-    pub fn client(&self) -> Option<String> {
-        Some(self.current()?.client.clone())
     }
 
     /// Forgets the call and drops notes that are not written yet.
@@ -158,7 +178,7 @@ impl CallNotes {
         lock(&self.inner).saving > 0
     }
 
-    /// Ends the call and writes its notes in the background.
+    /// Ends the call and writes its notes in the background, if a client is picked.
     pub fn finish(&self, app: &AppHandle) {
         let record = lock(&self.inner).current.take();
         if let Some(record) = record {
@@ -173,6 +193,9 @@ impl CallNotes {
     }
 
     fn save(&self, app: &AppHandle, record: Arc<CallRecord>) {
+        let Some(file) = lock(&record.client).clone() else {
+            return;
+        };
         let epoch = {
             let mut inner = lock(&self.inner);
             inner.saving += 1;
@@ -183,7 +206,7 @@ impl CallNotes {
             let state = app.state::<AppState>();
             let notes = &state.call_notes;
             let wiped = || lock(&notes.inner).epoch != epoch;
-            let mut event = NotesEvent::new("saving", &record.client);
+            let mut event = NotesEvent::new("saving", &file.name);
             let _ = app.emit(NOTES_EVENT, &event);
 
             // The listener drops its copy of the record after its last turn.
@@ -197,10 +220,11 @@ impl CallNotes {
                 None => Ok(false),
                 Some(transcript) => {
                     let client = &state.pipeline.stream_client;
-                    match write_entry(client, &settings, &record, &transcript).await {
+                    match write_entry(client, &settings, &file, &record.started, &transcript).await
+                    {
                         // Nothing may reach the disk after a panic wipe.
                         Ok(_) if wiped() => Ok(false),
-                        Ok(entry) => add_entry(&record.path(), &entry).map(|()| true),
+                        Ok(entry) => add_entry(&file.path(), &entry).map(|()| true),
                         Err(err) => Err(err),
                     }
                 }
@@ -247,12 +271,6 @@ impl NotesEvent {
     }
 }
 
-impl CallRecord {
-    fn path(&self) -> PathBuf {
-        self.kb_dir.join(CLIENTS_DIR).join(&self.client)
-    }
-}
-
 const SYSTEM_PROMPT: &str = "You keep the client files of a salesperson. A call with a client has \
 just ended. Write the notes that prepare the salesperson for the next call with this client.\n\
 - Reply with one JSON object and nothing else: {\"summary\":\"...\",\"client_facts\":[\"...\"],\
@@ -285,19 +303,20 @@ fn user_prompt(file: &str, started: &DateTime<Local>, transcript: &str) -> Strin
 async fn write_entry(
     client: &reqwest::Client,
     settings: &AppSettings,
-    record: &CallRecord,
+    client_file: &ClientFile,
+    started: &DateTime<Local>,
     transcript: &str,
 ) -> Result<String, String> {
     if let Some(err) = ai_routes_readiness_error(&settings.routes) {
         return Err(err);
     }
-    let file = read(&record.path())?;
-    let request_id = format!("notes-{}", record.started.timestamp());
+    let file = read(&client_file.path())?;
+    let request_id = format!("notes-{}", started.timestamp());
     let req = InferenceRequest {
         request_id: request_id.clone(),
         kind: RequestKind::Notes,
         system_prompt: SYSTEM_PROMPT.to_string(),
-        user_prompt: user_prompt(&file, &record.started, transcript),
+        user_prompt: user_prompt(&file, started, transcript),
         ..Default::default()
     };
     let mut raw = String::new();
@@ -315,7 +334,7 @@ async fn write_entry(
     tokio::time::timeout(REQUEST_TIMEOUT, request)
         .await
         .map_err(|_| format!("No call notes within {} s", REQUEST_TIMEOUT.as_secs()))??;
-    entry_from(&raw, &record.started)
+    entry_from(&raw, started)
 }
 
 #[derive(Default, Deserialize)]
@@ -454,7 +473,7 @@ mod tests {
     }
 
     #[test]
-    fn a_call_keeps_the_client_it_started_with() {
+    fn the_client_can_be_picked_or_changed_during_the_call() {
         let dir = TempKb::new();
         let mut settings = AppSettings {
             sales_kb_dir: dir.0.to_string_lossy().to_string(),
@@ -462,13 +481,19 @@ mod tests {
         };
         let notes = CallNotes::default();
         notes.begin(&settings);
-        assert!(notes.current().is_none(), "no client, no record");
-        settings.client_file = "acme.md".to_string();
-        notes.begin(&settings);
-        settings.client_file = "beta.md".to_string();
-        assert_eq!(notes.client().as_deref(), Some("acme.md"));
-
+        // The speech listener holds this one from the start of the call.
         let record = notes.current().unwrap();
+        let client = || lock(&record.client).clone().map(|file| file.name);
+        assert_eq!(client(), None);
+        for name in ["acme.md", "beta.md"] {
+            settings.client_file = name.to_string();
+            notes.pick(&settings);
+            assert_eq!(client().as_deref(), Some(name));
+        }
+        settings.client_file.clear();
+        notes.pick(&settings);
+        assert_eq!(client(), None);
+
         record.add(Speaker::Client, "Hello?");
         assert_eq!(record.transcript(), None, "a sound check is no call");
         record.add(Speaker::Me, &"word ".repeat(MIN_WORDS));
@@ -506,7 +531,8 @@ mod tests {
             }],
             ..Default::default()
         };
-        let record = CallRecord::new(dir.0.clone(), "acme.md".to_string());
+        let client_file = ClientFile::picked(&settings).unwrap();
+        let record = CallRecord::new(Some(client_file.clone()));
         for (speaker, text) in [
             (Speaker::Me, "Hi Dana, how do you get new clients today?"),
             (
@@ -531,11 +557,17 @@ mod tests {
         }
         let client = reqwest::Client::new();
         let transcript = record.transcript().unwrap();
-        let entry = write_entry(&client, &settings, &record, &transcript)
-            .await
-            .expect("notes");
-        add_entry(&record.path(), &entry).unwrap();
-        let file = read(&record.path()).unwrap();
+        let entry = write_entry(
+            &client,
+            &settings,
+            &client_file,
+            &record.started,
+            &transcript,
+        )
+        .await
+        .expect("notes");
+        add_entry(&client_file.path(), &entry).unwrap();
+        let file = read(&client_file.path()).unwrap();
         println!("{file}");
         assert!(file.starts_with("# Acme Staffing\n- First name: Dana\n"));
         assert!(file.contains("Luis") && file.contains("12"));

@@ -101,7 +101,8 @@ Real card through Claude Code: `cargo test --lib live_card_from -- --ignored --n
 
 Client files (`copilot/clients.rs`): `clients/<name>.md` in the knowledge base. `kb::load_for` reads
 only the file picked in the answer window (setting `clientFile`), in place of
-`shared/current-call.md`. A call keeps the client it started with. When listening stops, the app
+`shared/current-call.md`. The client can be picked or
+changed during a call; the notes go to the one picked when the call ends. When listening stops, the app
 waits for the last turns, then one `kind=notes` request through the same AI routes returns JSON,
 and the app adds it as a dated entry under `## Call history (written by the app)`. Numbers in that
 history count as "said on a call", never as facts or prices. A panic wipe drops notes that are not

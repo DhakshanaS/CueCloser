@@ -520,10 +520,7 @@ pub fn turn_end(app: &AppHandle, speaker: Speaker, text: &str) {
 
 async fn answer(app: AppHandle, question: Question) {
     let state = app.state::<AppState>();
-    let mut settings = state.settings.lock().map(|s| s.clone()).unwrap_or_default();
-    if let Some(client) = state.call_notes.client() {
-        settings.client_file = client;
-    }
+    let settings = state.settings.lock().map(|s| s.clone()).unwrap_or_default();
     let asked = Instant::now();
     let mut event = CardEvent::new(question.seq, "ready");
     event.client_text = Some(question.client_turn.clone());

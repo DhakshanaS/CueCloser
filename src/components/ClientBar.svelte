@@ -8,7 +8,6 @@
     /** The picked file, or empty for no client. */
     client: string;
     clients: string[];
-    listening: boolean;
     notes: CallNotesEvent | null;
     /** Reads the folder again, so a new file shows without a restart. */
     onRefresh: () => void;
@@ -16,7 +15,7 @@
     onRetry: () => void;
   }
 
-  let { client, clients, listening, notes, onRefresh, onSelect, onRetry }: Props = $props();
+  let { client, clients, notes, onRefresh, onSelect, onRetry }: Props = $props();
 
   const missing = $derived(client !== '' && !clients.includes(client));
   const options = $derived([
@@ -38,21 +37,15 @@
 >
   <UserRound class="w-3.5 h-3.5 text-slate-400 shrink-0" />
   <span class="text-slate-400 shrink-0">Client</span>
-  {#if listening}
-    <span class="px-2 py-1 font-medium text-slate-200 truncate" title="Stop listening to pick another client">
-      {client ? clientName(client) : 'No client'}
-    </span>
-  {:else}
-    <DropdownMenu
-      value={client}
-      {options}
-      compact={false}
-      onOpenChange={(open) => {
-        if (open) onRefresh();
-      }}
-      {onSelect}
-    />
-  {/if}
+  <DropdownMenu
+    value={client}
+    {options}
+    compact={false}
+    onOpenChange={(open) => {
+      if (open) onRefresh();
+    }}
+    {onSelect}
+  />
 
   {#if notes}
     <span class="ml-auto flex items-center gap-1.5 min-w-0" role="status">

@@ -631,14 +631,11 @@ async fn list_clients(state: State<'_, AppState>) -> Result<Vec<String>, String>
     Ok(clients::list(&kb::find_dir(&dir)?))
 }
 
-/// Picks the client of the next call. An empty name means no client.
+/// Picks the client of the running or next call. An empty name means no client.
 #[tauri::command]
 fn select_client(app: AppHandle, state: State<AppState>, file: String) -> Result<(), String> {
     if !file.is_empty() && !clients::is_client_file(&file) {
         return Err(format!("{file} is not a client file"));
-    }
-    if state.pipeline.is_listening() {
-        return Err("Stop listening first: a call keeps the client it started with".to_string());
     }
     let next = {
         let mut settings = state
@@ -648,6 +645,7 @@ fn select_client(app: AppHandle, state: State<AppState>, file: String) -> Result
         settings.client_file = file;
         settings.clone()
     };
+    state.call_notes.pick(&next);
     save_settings(&app, &next)?;
     let _ = app.emit("hud:settings-updated", &next);
     Ok(())

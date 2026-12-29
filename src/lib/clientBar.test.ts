@@ -7,7 +7,7 @@ import type { CallNotesEvent } from './types';
 let cleanup = () => {};
 afterEach(() => cleanup());
 
-function show(props: { client?: string; listening?: boolean; notes?: CallNotesEvent } = {}) {
+function show(props: { client?: string; notes?: CallNotesEvent } = {}) {
   const target = document.createElement('div');
   document.body.appendChild(target);
   const actions = { onRefresh: vi.fn(), onSelect: vi.fn(), onRetry: vi.fn() };
@@ -16,7 +16,6 @@ function show(props: { client?: string; listening?: boolean; notes?: CallNotesEv
     props: {
       client: '',
       clients: ['acme.md', 'beta.md'],
-      listening: false,
       notes: null,
       ...props,
       ...actions,
@@ -41,12 +40,6 @@ describe('client picker', () => {
     expect(ui.onRefresh).toHaveBeenCalledOnce();
     ui.click('beta');
     expect(ui.onSelect).toHaveBeenCalledWith('beta.md');
-  });
-
-  it('keeps the client during a call', () => {
-    const ui = show({ client: 'acme.md', listening: true });
-    expect(ui.target.textContent).toContain('acme');
-    expect(ui.target.querySelector('button')).toBeNull();
   });
 
   it('says when the picked file is gone', () => {
