@@ -5,7 +5,6 @@ import type {
   AnswerInitPayload,
   AppSettings,
   AppUpdateState,
-  CandidateProfile,
   CaptureRect,
   ChatSession,
   ChatStorePayload,
@@ -21,7 +20,6 @@ import type {
   StealthStatus,
   StreamDelta,
   TranscriptLine,
-  TyperStatusPayload,
   AsrModelSpec,
   TurnEndEvent,
 } from '../lib/types';
@@ -38,8 +36,6 @@ export interface AppBootstrapPayload {
 }
 
 export const defaultSettings: AppSettings = {
-  codingLanguage: 'cpp',
-  activeSkill: 'dsa',
   audioSourceMode: 'dual',
   sttEngine: 'tinyasr',
   geminiLiveModel: 'gemini-3.5-transcribe-live',
@@ -76,10 +72,6 @@ export const defaultSettings: AppSettings = {
       enabled: false,
     },
   ],
-  typerWpm: 88,
-  typerTrimIndent: true,
-  typerDelaySecs: 5,
-  typerTapEnabled: false,
   onboardingCompleted: false,
 };
 
@@ -102,9 +94,6 @@ export function createHudClient() {
     },
     async setProviderApiKey(provider: string, apiKey: string): Promise<Record<string, boolean>> {
       return invoke<Record<string, boolean>>('set_provider_api_key', { provider, apiKey });
-    },
-    async setPillPopover(expanded: boolean): Promise<void> {
-      return invoke('set_pill_popover', { expanded });
     },
     async setPillBanner(open: boolean): Promise<void> {
       return invoke('set_pill_banner', { open });
@@ -191,9 +180,6 @@ export function createHudClient() {
       const requestId = crypto.randomUUID();
       return invoke('solve_dropped_file', { requestId, path });
     },
-    async readDroppedText(path: string): Promise<string> {
-      return invoke<string>('read_dropped_text', { path });
-    },
     async listAsrModels(): Promise<AsrModelSpec[]> {
       return invoke<AsrModelSpec[]>('list_asr_models');
     },
@@ -252,27 +238,6 @@ export function createHudClient() {
         apiKey: apiKey ?? null,
         baseUrl: baseUrl ?? null,
       });
-    },
-    async getCandidateProfile(): Promise<CandidateProfile> {
-      return invoke<CandidateProfile>('get_candidate_profile');
-    },
-    async saveCandidateProfile(profile: CandidateProfile): Promise<void> {
-      return invoke('save_candidate_profile', { profile });
-    },
-    async autoTypeText(text: string): Promise<void> {
-      return invoke('auto_type_text', { text });
-    },
-    async pauseAutoType(): Promise<void> {
-      return invoke('pause_auto_type');
-    },
-    async resumeAutoType(): Promise<void> {
-      return invoke('resume_auto_type');
-    },
-    async cancelAutoType(): Promise<void> {
-      return invoke('cancel_auto_type');
-    },
-    async startTapType(text: string): Promise<void> {
-      return invoke('start_tap_type', { text });
     },
     async checkMacosPermissions(): Promise<MacosPermissionsStatus> {
       return invoke<MacosPermissionsStatus>('check_macos_permissions');
@@ -340,12 +305,6 @@ export function createHudClient() {
     },
     onPanicWipe(cb: () => void) {
       return listen('hud:panic-wipe', () => cb());
-    },
-    onCollapsePopovers(cb: () => void) {
-      return listen('hud:collapse-popovers', () => cb());
-    },
-    onTyperState(cb: (payload: TyperStatusPayload) => void) {
-      return listen<TyperStatusPayload>('hud:typer-state', (e) => cb(e.payload));
     },
     onSnipperOpened(cb: () => void) {
       return listen('hud:snipper-opened', () => cb());

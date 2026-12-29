@@ -21,7 +21,6 @@ describe('chatSync cold-start & streaming resilience', () => {
       requestId: 'req-1',
       prompt: 'Capturing screen and analyzing...',
       source: 'screen',
-      skillId: 'dsa',
     });
 
     expect(res.activeChatId).toBe('backend-uuid-1');
@@ -43,8 +42,7 @@ describe('chatSync cold-start & streaming resilience', () => {
         requestId: 'req-42',
         kind: 'chunk',
         text: 'Use two pointers ',
-      },
-      'dsa'
+      }
     );
 
     expect(step1.missedInit).toBe(true);
@@ -69,7 +67,6 @@ describe('chatSync cold-start & streaming resilience', () => {
               id: 'req-42',
               prompt: 'Given an array of integers nums and an integer target...',
               source: 'screen',
-              skillId: 'dsa',
               content: '',
               streaming: true,
               createdAt: 200,
@@ -91,7 +88,6 @@ describe('chatSync cold-start & streaming resilience', () => {
       requestId: 'req-1',
       prompt: 'Find median of two sorted arrays',
       source: 'screen',
-      skillId: 'dsa',
       ocrElapsedMs: 140,
     });
 
@@ -100,7 +96,6 @@ describe('chatSync cold-start & streaming resilience', () => {
       requestId: 'req-1',
       prompt: 'Capturing screen and analyzing...',
       source: 'screen',
-      skillId: 'dsa',
     });
 
     const entry = stale.sessions.find((s) => s.id === 's1')?.entries[0];
@@ -119,7 +114,6 @@ describe('chatSync cold-start & streaming resilience', () => {
         kind: 'chunk',
         text: 'stray token',
       },
-      'dsa',
       false
     );
     expect(res.sessions).toHaveLength(1);

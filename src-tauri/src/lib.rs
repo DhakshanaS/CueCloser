@@ -4,7 +4,6 @@ pub mod copilot;
 pub mod logger;
 pub mod pipeline;
 pub mod platform;
-pub mod skills;
 pub mod stt;
 pub mod updater;
 pub mod window_coordinator;
@@ -19,11 +18,9 @@ use config::settings::{AppSettings, LlmProviderId, load_settings, save_settings}
 use copilot::auto_reply::AutoReply;
 use copilot::kb::{self, KbStatus};
 use logger::LogEntry;
-use pipeline::{CaptureSummary, PipelineRuntime, PromptRunInput, read_dropped_text_file};
-use platform::traits::{CaptureRect, KeyTyper, StealthConfig, StealthStatus, TyperOptions};
+use pipeline::{CaptureSummary, PipelineRuntime, PromptRunInput};
+use platform::traits::{CaptureRect, StealthConfig, StealthStatus};
 use serde::Serialize;
-use skills::loader::save_custom_skill;
-use skills::profile::{CandidateProfile, load_profile, save_profile};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -40,10 +37,6 @@ use window_coordinator::{HudVisibilitySnapshot, WindowCoordinator, stealth_hw_ch
 
 #[cfg(target_os = "macos")]
 use platform::macos::permissions::{self as macos_permissions, MacosPermissions};
-#[cfg(target_os = "macos")]
-use platform::macos::typer::MacosKeyTyper as PlatformKeyTyper;
-#[cfg(target_os = "windows")]
-use platform::windows::typer::WindowsKeyTyper as PlatformKeyTyper;
 
 #[cfg(not(target_os = "macos"))]
 #[derive(Debug, Clone, Serialize)]
@@ -56,7 +49,6 @@ pub struct MacosPermissions {
 
 pub struct AppState {
     pub settings: Mutex<AppSettings>,
-    pub profile: Mutex<CandidateProfile>,
     pub chats: Mutex<ChatStore>,
     pub github_stats_cache: Mutex<Option<(std::time::Instant, GitHubRepoStats)>>,
     pub coordinator: WindowCoordinator,
@@ -66,8 +58,6 @@ pub struct AppState {
     pub active_download: AtomicBool,
     pub panic_generation: AtomicU64,
     pub updater: UpdaterRuntime,
-    #[cfg(any(target_os = "windows", target_os = "macos"))]
-    pub typer: PlatformKeyTyper,
 }
 
 struct ActiveFlagGuard<'a>(&'a AtomicBool);
@@ -387,8 +377,6 @@ fn execute_panic_wipe(app: &AppHandle, state: &AppState) -> Result<HudVisibility
         let _ = save_chats(app, &chats);
         let _ = app.emit("hud:chats-updated", &*chats);
     }
-    #[cfg(any(target_os = "windows", target_os = "macos"))]
-    state.typer.cancel();
     // Panic also stops an update: a finished install would restart the app and show it again.
     let _ = state.updater.cancel_download(app);
     let result = state.coordinator.panic_wipe(app);
@@ -417,11 +405,6 @@ fn toggle_click_through(app: AppHandle, state: State<AppState>) -> Result<Stealt
         .apply_stealth_to_all(&app, &updated.stealth)?;
     let _ = app.emit("hud:settings-updated", &updated);
     Ok(status)
-}
-
-#[tauri::command]
-fn set_pill_popover(app: AppHandle, state: State<AppState>, expanded: bool) -> Result<(), String> {
-    state.coordinator.set_pill_popover(&app, expanded)
 }
 
 #[tauri::command]
@@ -720,7 +703,6 @@ fn emit_loading_answer_card(
                 prompt: preview_prompt.to_string(),
                 model_prompt: String::new(),
                 source: source.to_string(),
-                skill_id: settings.active_skill.clone(),
                 provider: None,
                 model: None,
                 latency_ms: None,
@@ -741,7 +723,6 @@ fn emit_loading_answer_card(
         "requestId": request_id,
         "prompt": preview_prompt,
         "source": source,
-        "skillId": settings.active_skill,
     });
     let _ = app.emit_to("answer", "hud:answer-init", payload);
 }
@@ -802,12 +783,6 @@ async fn dispatch_answer_prompt(
 ) -> Result<(), String> {
     let start_panic_gen = state.panic_generation.load(Ordering::Acquire);
     let settings = state.settings.lock().map(|s| s.clone()).unwrap_or_default();
-    let profile = state
-        .profile
-        .lock()
-        .map_err(|_| "profile lock poisoned".to_string())?
-        .clone();
-
     let history_for_session = if let Ok(mut chats) = state.chats.lock() {
         let hist = chats.history_messages_for(&req.session_id);
         chats.upsert_entry_init(
@@ -818,7 +793,6 @@ async fn dispatch_answer_prompt(
                 // Follow-ups replay this, not the short preview (and never an empty message).
                 model_prompt: replay_prompt_text(&req.prompt, req.image_jpeg.is_some()),
                 source: req.source.clone(),
-                skill_id: settings.active_skill.clone(),
                 provider: None,
                 model: None,
                 latency_ms: None,
@@ -848,7 +822,6 @@ async fn dispatch_answer_prompt(
         "requestId": req.request_id,
         "prompt": req.preview_prompt,
         "source": req.source,
-        "skillId": settings.active_skill,
     });
     if let Some(ms) = req.ocr_elapsed_ms {
         init_payload["ocrElapsedMs"] = serde_json::json!(ms);
@@ -866,9 +839,7 @@ async fn dispatch_answer_prompt(
     let stream_res = state
         .pipeline
         .run_prompt_with_stream(
-            app,
             &settings,
-            &profile,
             PromptRunInput {
                 request_id: req.request_id,
                 prompt: req.prompt,
@@ -1170,11 +1141,6 @@ async fn solve_dropped_file(
 }
 
 #[tauri::command]
-fn read_dropped_text(path: String) -> Result<String, String> {
-    read_dropped_text_file(&PathBuf::from(path))
-}
-
-#[tauri::command]
 fn list_asr_models(state: State<AppState>) -> Vec<AsrModelSpec> {
     list_asr_model_specs(&state.pipeline.models_dir)
 }
@@ -1367,295 +1333,6 @@ async fn list_provider_models(
         key.as_deref(),
     )
     .await
-}
-
-#[tauri::command]
-fn get_candidate_profile(state: State<AppState>) -> CandidateProfile {
-    state.profile.lock().map(|p| p.clone()).unwrap_or_default()
-}
-
-#[tauri::command]
-fn save_candidate_profile(
-    app: AppHandle,
-    state: State<AppState>,
-    profile: CandidateProfile,
-) -> Result<(), String> {
-    save_profile(&app, &profile)?;
-    if let Ok(mut guard) = state.profile.lock() {
-        *guard = profile;
-    }
-    Ok(())
-}
-
-#[tauri::command]
-fn save_skill_prompt(app: AppHandle, skill_id: String, markdown: String) -> Result<String, String> {
-    let path = save_custom_skill(&app, &skill_id, &markdown)?;
-    Ok(path.to_string_lossy().into_owned())
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct TyperStateEvent {
-    state: &'static str,
-    typed_chars: usize,
-    total_chars: usize,
-    remaining_secs: Option<u8>,
-}
-
-#[tauri::command]
-async fn auto_type_text(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    text: String,
-) -> Result<(), String> {
-    let (wpm, trim_indent, delay_secs) = state
-        .settings
-        .lock()
-        .map(|s| (s.typer_wpm, s.typer_trim_indent, s.typer_delay_secs.min(15)))
-        .unwrap_or((88, true, 5));
-
-    #[cfg(any(target_os = "windows", target_os = "macos"))]
-    {
-        use platform::typer_common::build_typer_steps;
-
-        let total_chars = build_typer_steps(&text).len();
-        if total_chars == 0 {
-            return Err("Code snippet is empty: nothing to auto-type.".to_string());
-        }
-        if state.typer.is_active() {
-            return Err("Auto-typer is already active.".to_string());
-        }
-
-        let typer = state.typer.clone();
-        let app_handle = app.clone();
-        let text_for_fallback = text.clone();
-        let expected_gen = typer.reset();
-
-        if delay_secs > 0 {
-            let mut aborted = false;
-            for rem in (1..=delay_secs).rev() {
-                let _ = app.emit(
-                    "hud:typer-state",
-                    TyperStateEvent {
-                        state: "countdown",
-                        typed_chars: 0,
-                        total_chars,
-                        remaining_secs: Some(rem),
-                    },
-                );
-                // Check Esc every 10 ms, so a short tap during the countdown is not missed.
-                for _ in 0..100 {
-                    if typer.current_generation() != expected_gen || typer.is_aborted() {
-                        aborted = true;
-                        break;
-                    }
-                    if typer.should_skip_countdown() {
-                        break;
-                    }
-                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-                }
-                if aborted || typer.should_skip_countdown() {
-                    break;
-                }
-            }
-            if aborted || typer.current_generation() != expected_gen || typer.is_aborted() {
-                typer.finish_if_gen(expected_gen);
-                if typer.current_generation() == expected_gen {
-                    let _ = app.emit(
-                        "hud:typer-state",
-                        TyperStateEvent {
-                            state: "cancelled",
-                            typed_chars: 0,
-                            total_chars,
-                            remaining_secs: None,
-                        },
-                    );
-                }
-                return Err("Auto-typing stopped".to_string());
-            }
-        }
-
-        let res = tokio::task::spawn_blocking(move || {
-            let mut last_state = "";
-            let mut last_emit_chars = 0usize;
-            typer.type_armed_with_gen(
-                &text,
-                &TyperOptions {
-                    wpm,
-                    trim_auto_indent: trim_indent,
-                },
-                expected_gen,
-                |state_str, typed_chars, total_chars| {
-                    // Emit on every state transition and periodically during typing to keep UI snappy.
-                    if state_str != last_state
-                        || typed_chars == total_chars
-                        || typed_chars.saturating_sub(last_emit_chars) >= 8
-                    {
-                        last_state = state_str;
-                        last_emit_chars = typed_chars;
-                        let _ = app_handle.emit(
-                            "hud:typer-state",
-                            TyperStateEvent {
-                                state: state_str,
-                                typed_chars,
-                                total_chars,
-                                remaining_secs: None,
-                            },
-                        );
-                    }
-                },
-            )
-        })
-        .await
-        .map_err(|e| format!("typer task error: {e}"))?;
-
-        if let Err(err) = res {
-            return handle_typer_result(&app, err, &text_for_fallback);
-        }
-        Ok(())
-    }
-
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    {
-        let _ = (app, text, wpm, trim_indent, delay_secs);
-        Err("Auto-typer implemented for Windows and macOS".to_string())
-    }
-}
-
-#[cfg(any(target_os = "windows", target_os = "macos"))]
-fn handle_typer_result(app: &AppHandle, err: String, fallback_text: &str) -> Result<(), String> {
-    use tauri_plugin_clipboard_manager::ClipboardExt;
-    if err.contains("Administrator") {
-        let _ = app.clipboard().write_text(fallback_text);
-        return Err(
-            "Target window is running as Administrator (Windows UIPI blocks typing from standard apps). Snippet copied to clipboard: press Ctrl+V to paste, or run OpenCluely V2 as Administrator."
-                .to_string(),
-        );
-    }
-    if err.contains("Accessibility") {
-        let _ = app.clipboard().write_text(fallback_text);
-        return Err(
-            "Accessibility permission required for Auto-Type on macOS. Snippet copied to clipboard: press Cmd+V to paste, or enable OpenCluely in System Settings > Privacy & Security > Accessibility."
-                .to_string(),
-        );
-    }
-    Err(err)
-}
-
-#[tauri::command]
-async fn start_tap_type(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    text: String,
-) -> Result<(), String> {
-    let trim_indent = state
-        .settings
-        .lock()
-        .map(|s| s.typer_trim_indent)
-        .unwrap_or(true);
-
-    #[cfg(any(target_os = "windows", target_os = "macos"))]
-    {
-        use platform::typer_common::build_typer_steps;
-        if build_typer_steps(&text).is_empty() {
-            return Err("Code snippet is empty: nothing to tap-type.".to_string());
-        }
-        if state.typer.is_active() {
-            state.typer.cancel();
-        }
-        let typer = state.typer.clone();
-        let app_handle = app.clone();
-        let text_for_fallback = text.clone();
-        let res = tokio::task::spawn_blocking(move || {
-            typer.run_tap_session(&text, trim_indent, |state_str, typed_chars, total_chars| {
-                let _ = app_handle.emit(
-                    "hud:typer-state",
-                    TyperStateEvent {
-                        state: state_str,
-                        typed_chars,
-                        total_chars,
-                        remaining_secs: None,
-                    },
-                );
-            })
-        })
-        .await
-        .map_err(|e| format!("tap-typer task error: {e}"))?;
-
-        if let Err(err) = res {
-            return handle_typer_result(&app, err, &text_for_fallback);
-        }
-        Ok(())
-    }
-
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    {
-        let _ = (app, text, trim_indent);
-        Err("Tap-to-Type implemented for Windows and macOS".to_string())
-    }
-}
-
-#[tauri::command]
-fn pause_auto_type(app: AppHandle, state: State<AppState>) {
-    #[cfg(any(target_os = "windows", target_os = "macos"))]
-    {
-        state.typer.pause();
-        if state.typer.is_active() {
-            let _ = app.emit(
-                "hud:typer-state",
-                TyperStateEvent {
-                    state: "paused",
-                    typed_chars: 0,
-                    total_chars: 0,
-                    remaining_secs: None,
-                },
-            );
-        }
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    let _ = (app, state);
-}
-
-#[tauri::command]
-fn resume_auto_type(app: AppHandle, state: State<AppState>) {
-    #[cfg(any(target_os = "windows", target_os = "macos"))]
-    {
-        let was_paused = state.typer.is_paused();
-        state.typer.skip_countdown();
-        state.typer.resume();
-        if was_paused && state.typer.is_active() {
-            let _ = app.emit(
-                "hud:typer-state",
-                TyperStateEvent {
-                    state: "typing",
-                    typed_chars: 0,
-                    total_chars: 0,
-                    remaining_secs: None,
-                },
-            );
-        }
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    let _ = (app, state);
-}
-
-#[tauri::command]
-fn cancel_auto_type(app: AppHandle, state: State<AppState>) {
-    #[cfg(any(target_os = "windows", target_os = "macos"))]
-    {
-        state.typer.cancel();
-        let _ = app.emit(
-            "hud:typer-state",
-            TyperStateEvent {
-                state: "cancelled",
-                typed_chars: 0,
-                total_chars: 0,
-                remaining_secs: None,
-            },
-        );
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    let _ = (app, state);
 }
 
 #[tauri::command]
@@ -1890,7 +1567,6 @@ pub fn run() {
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
             let loaded = load_settings(app.handle());
-            let profile = load_profile(app.handle());
             let chats = load_chats(app.handle());
             let local_data = app
                 .path()
@@ -1908,7 +1584,6 @@ pub fn run() {
             pipeline.set_history(chats.active_history_messages());
             app.manage(AppState {
                 settings: Mutex::new(loaded),
-                profile: Mutex::new(profile),
                 chats: Mutex::new(chats),
                 github_stats_cache: Mutex::new(None),
                 coordinator,
@@ -1918,8 +1593,6 @@ pub fn run() {
                 active_download: AtomicBool::new(false),
                 panic_generation: AtomicU64::new(0),
                 updater: UpdaterRuntime::new(env!("CARGO_PKG_VERSION")),
-                #[cfg(any(target_os = "windows", target_os = "macos"))]
-                typer: PlatformKeyTyper::default(),
             });
             register_global_shortcuts(app.handle());
             let startup_handle = app.handle().clone();
@@ -1966,7 +1639,6 @@ pub fn run() {
             toggle_hud_visibility,
             panic_wipe_hud,
             toggle_click_through,
-            set_pill_popover,
             set_pill_banner,
             open_answer_deck,
             close_answer_deck,
@@ -1986,7 +1658,6 @@ pub fn run() {
             capture_and_solve,
             ask_ai_prompt,
             solve_dropped_file,
-            read_dropped_text,
             list_asr_models,
             download_asr_model,
             pause_asr_download,
@@ -1998,15 +1669,7 @@ pub fn run() {
             log_frontend_event,
             open_external_url,
             test_ai_route,
-            get_candidate_profile,
-            save_candidate_profile,
             list_provider_models,
-            save_skill_prompt,
-            auto_type_text,
-            start_tap_type,
-            pause_auto_type,
-            resume_auto_type,
-            cancel_auto_type,
             check_macos_permissions,
             request_macos_permission,
             quit_app,

@@ -1,77 +1,4 @@
-import type { CodingLanguageMeta, LlmProviderId, SkillMeta } from './types';
-
-export const CODING_LANGUAGES: readonly CodingLanguageMeta[] = [
-  { id: 'cpp', label: 'C++', shortLabel: 'C++', shikiLang: 'cpp' },
-  { id: 'python', label: 'Python', shortLabel: 'Py', shikiLang: 'python' },
-  { id: 'java', label: 'Java', shortLabel: 'Java', shikiLang: 'java' },
-  { id: 'javascript', label: 'JavaScript', shortLabel: 'JS', shikiLang: 'javascript' },
-  { id: 'typescript', label: 'TypeScript', shortLabel: 'TS', shikiLang: 'typescript' },
-  { id: 'c', label: 'C', shortLabel: 'C', shikiLang: 'c' },
-  { id: 'go', label: 'Go', shortLabel: 'Go', shikiLang: 'go' },
-  { id: 'rust', label: 'Rust', shortLabel: 'Rust', shikiLang: 'rust' },
-  { id: 'csharp', label: 'C#', shortLabel: 'C#', shikiLang: 'csharp' },
-  { id: 'kotlin', label: 'Kotlin', shortLabel: 'Kt', shikiLang: 'kotlin' },
-  { id: 'swift', label: 'Swift', shortLabel: 'Swift', shikiLang: 'swift' },
-  { id: 'php', label: 'PHP', shortLabel: 'PHP', shikiLang: 'php' },
-  { id: 'ruby', label: 'Ruby', shortLabel: 'Rb', shikiLang: 'ruby' },
-  { id: 'bash', label: 'Bash', shortLabel: 'Sh', shikiLang: 'bash' },
-  { id: 'pseudocode', label: 'Pseudo Code', shortLabel: 'Pseudo', shikiLang: 'text' },
-];
-
-export const BUILTIN_SKILLS: readonly SkillMeta[] = [
-  {
-    id: 'dsa',
-    name: 'DSA & Coding',
-    shortLabel: 'DSA',
-    description: 'Optimal algorithms, clean code, and Big-O complexity.',
-    requiresCodeLanguage: true,
-  },
-  {
-    id: 'system_design',
-    name: 'System Design',
-    shortLabel: 'Sys',
-    description: 'Scalable architecture, bottlenecks, storage, and trade-offs.',
-  },
-  {
-    id: 'sql',
-    name: 'SQL & Data',
-    shortLabel: 'SQL',
-    description: 'Production queries, window functions, and schema indexing.',
-  },
-  {
-    id: 'mcq',
-    name: 'Quiz / MCQ',
-    shortLabel: 'MCQ',
-    description: 'Fastest accurate option selection with brief verification.',
-    requiresCodeLanguage: false,
-  },
-  {
-    id: 'behavioral',
-    name: 'Behavioral (STAR)',
-    shortLabel: 'STAR',
-    description: 'Concise Situation-Task-Action-Result answers grounded in resume/JD.',
-    requiresCodeLanguage: false,
-  },
-  {
-    id: 'webdev',
-    name: 'Web Dev & Debug',
-    shortLabel: 'Web',
-    description: 'Frontend/backend bugs, APIs, React/Svelte, CSS, and SQL fixes.',
-    requiresCodeLanguage: true,
-  },
-  {
-    id: 'general',
-    name: 'General & Meeting',
-    shortLabel: 'Gen',
-    description: 'Direct answers, dictation help, and open-ended technical Q&A.',
-  },
-  {
-    id: 'custom',
-    name: 'Custom Prompt',
-    shortLabel: 'Custom',
-    description: 'User-authored system instruction profile.',
-  },
-];
+import type { LlmProviderId } from './types';
 
 export interface ProviderPresetMeta {
   id: LlmProviderId;
@@ -148,21 +75,13 @@ export interface ShortcutMeta {
 }
 
 export const GLOBAL_SHORTCUTS: readonly ShortcutMeta[] = [
-  { keys: 'Ctrl+Shift+S', action: 'Snap full screen & solve' },
-  { keys: 'Ctrl+Shift+A', action: 'Snip screen area & solve' },
+  { keys: 'Ctrl+Shift+S', action: 'Ask AI about the full screen' },
+  { keys: 'Ctrl+Shift+A', action: 'Ask AI about a screen area' },
   { keys: 'Ctrl+Shift+V', action: 'Hide / show OpenCluely' },
   { keys: 'Alt+A', action: 'Click through overlay toggle' },
   { keys: 'Alt+R', action: 'Start / stop voice listening' },
   { keys: 'Ctrl+Shift+C', action: 'Open Answer & Chat box' },
   { keys: 'Ctrl+,', action: 'Open / close Settings' },
   { keys: 'Ctrl+Alt+Q', action: 'Hide everything & clear session' },
-  { keys: 'Esc', action: 'Stop auto-typing or cancel snip' },
+  { keys: 'Esc', action: 'Cancel snip' },
 ];
-
-export function findSkill(skillId: string): SkillMeta {
-  return BUILTIN_SKILLS.find((s) => s.id === skillId) ?? BUILTIN_SKILLS[0];
-}
-
-export function findLanguage(languageId: string): CodingLanguageMeta {
-  return CODING_LANGUAGES.find((l) => l.id === languageId) ?? CODING_LANGUAGES[0];
-}

@@ -1,25 +1,17 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
   import {
     AlertCircle,
     ChevronLeft,
     ChevronRight,
     Clipboard,
-    Code2,
     CornerDownLeft,
     GripHorizontal,
-    Keyboard,
     Loader2,
     Mic,
     MicOff,
-    PanelRightClose,
-    PanelRightOpen,
-    Pause,
-    Play,
     Plus,
     Settings,
     Sparkles,
-    Square,
     Trash2,
     X,
   } from 'lucide-svelte';
@@ -29,7 +21,7 @@
   import { errorNeedsSettingsAction } from '../lib/readiness';
   import { stripReasoningTags } from '../lib/sanitizer';
   import { CARD_LABELS, EMPTY_REPLY, type ReplyState } from '../lib/replyCard';
-  import type { AnswerEntry, AppSettings, ChatSession, TranscriptLine, TyperStatusPayload } from '../lib/types';
+  import type { AnswerEntry, AppSettings, ChatSession, TranscriptLine } from '../lib/types';
 
   interface Props {
     platformOs?: string;
@@ -43,7 +35,6 @@
     listening?: boolean;
     voiceBlockedReason?: string | null;
     aiBlockedReason?: string | null;
-    typerStatus?: TyperStatusPayload;
     focusFollowupTick?: number;
     panicWipeTick?: number;
     fileDragActive?: boolean;
@@ -59,11 +50,6 @@
     onOpenSettings?: () => void;
     onOpenUrl?: (url: string) => void;
     onCopyText: (text: string) => void;
-    onAutoTypeText: (text: string) => void;
-    onStartTapType?: (text: string) => void;
-    onPauseAutoType?: () => void;
-    onResumeAutoType?: () => void;
-    onStopAutoType?: () => void;
     onClearHistory: () => void;
     onClose: () => void;
     onInputFocusChange: (focused: boolean) => void;
@@ -81,7 +67,6 @@
     listening = false,
     voiceBlockedReason = null,
     aiBlockedReason = null,
-    typerStatus = { state: 'idle', typedChars: 0, totalChars: 0 },
     focusFollowupTick = 0,
     panicWipeTick = 0,
     fileDragActive = false,
@@ -97,11 +82,6 @@
     onOpenSettings,
     onOpenUrl,
     onCopyText,
-    onAutoTypeText,
-    onStartTapType,
-    onPauseAutoType,
-    onResumeAutoType,
-    onStopAutoType,
     onClearHistory,
     onClose,
     onInputFocusChange,
@@ -109,14 +89,9 @@
 
   let followUp = $state('');
   let copiedFeedback = $state(false);
-  let sidebarCopied = $state(false);
-  let showCodeSidebar = $state(true);
-  let selectedSnippetIndex = $state(0);
-  let tapSnippetKey = $state<string | null>(null);
   let followUpInput = $state<HTMLInputElement | null>(null);
   let scrollContainer = $state<HTMLDivElement | null>(null);
   let lastDictatedId = '';
-  let lastSnippetCount = 0;
   let lastFocusTick = 0;
   let lastPanicTick = 0;
 
@@ -138,59 +113,11 @@
       return {
         entry,
         cleanedText,
-        rendered: renderAssistantMarkdown(cleanedText, {
-          stripCodeBlocksToSidebar: showCodeSidebar,
-        }),
+        rendered: renderAssistantMarkdown(cleanedText),
       };
     })
   );
   const latestRendered = $derived(renderedEntries[renderedEntries.length - 1] ?? null);
-
-  const allCodeSnippets = $derived.by(() => {
-    const out: { key: string; index: number; language: string; code: string; source: AnswerEntry['source'] }[] = [];
-    for (let eIdx = 0; eIdx < renderedEntries.length; eIdx++) {
-      const item = renderedEntries[eIdx];
-      for (let bIdx = 0; bIdx < item.rendered.codeBlocks.length; bIdx++) {
-        const block = item.rendered.codeBlocks[bIdx];
-        out.push({
-          key: `${item.entry.id}-${bIdx}`,
-          index: out.length,
-          language: block.language || settings.codingLanguage || 'code',
-          code: block.code,
-          source: item.entry.source,
-        });
-      }
-    }
-    return out;
-  });
-
-  const activeSnippet = $derived(
-    allCodeSnippets[selectedSnippetIndex] ?? allCodeSnippets[allCodeSnippets.length - 1] ?? null
-  );
-
-  // Auto-select latest snippet and ensure sidebar reveals when new code arrives (unless user pinned Tap mode).
-  $effect(() => {
-    const count = allCodeSnippets.length;
-    if (count > lastSnippetCount) {
-      if (typerStatus.state !== 'tap') {
-        selectedSnippetIndex = count - 1;
-      }
-      if (untrack(() => !showCodeSidebar)) {
-        showCodeSidebar = true;
-      }
-    } else if (selectedSnippetIndex >= count && count > 0) {
-      selectedSnippetIndex = count - 1;
-    }
-    lastSnippetCount = count;
-  });
-
-  $effect(() => {
-    if (typerStatus.state !== 'tap') {
-      tapSnippetKey = null;
-    } else if (tapSnippetKey === null && activeSnippet) {
-      tapSnippetKey = activeSnippet.key;
-    }
-  });
 
   $effect(() => {
     if (focusFollowupTick > lastFocusTick) {
@@ -203,8 +130,6 @@
     if (panicWipeTick > lastPanicTick) {
       lastPanicTick = panicWipeTick;
       followUp = '';
-      tapSnippetKey = null;
-      selectedSnippetIndex = 0;
     }
   });
 
@@ -253,8 +178,6 @@
       setTimeout(() => {
         btn.textContent = 'Copy';
       }, 1200);
-    } else if (action === 'type-code') {
-      onAutoTypeText(block.code);
     }
   }
 
@@ -265,15 +188,6 @@
     copiedFeedback = true;
     setTimeout(() => {
       copiedFeedback = false;
-    }, 1200);
-  }
-
-  function handleCopySidebarSnippet() {
-    if (!activeSnippet) return;
-    onCopyText(activeSnippet.code);
-    sidebarCopied = true;
-    setTimeout(() => {
-      sidebarCopied = false;
     }, 1200);
   }
 
@@ -335,7 +249,6 @@
             onclick={() => {
               const prev = effectiveSessions[activeSessionIndex - 1];
               if (prev) {
-                selectedSnippetIndex = 0;
                 onSelectSession?.(prev.id);
               }
             }}
@@ -356,7 +269,6 @@
             onclick={() => {
               const next = effectiveSessions[activeSessionIndex + 1];
               if (next) {
-                selectedSnippetIndex = 0;
                 onSelectSession?.(next.id);
               }
             }}
@@ -381,24 +293,6 @@
       </div>
 
       <div class="flex items-center gap-1 shrink-0">
-        {#if allCodeSnippets.length > 0}
-          <button
-            type="button"
-            onclick={() => (showCodeSidebar = !showCodeSidebar)}
-            class="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium transition-colors cursor-pointer {showCodeSidebar
-              ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/30'
-              : 'bg-white/[0.06] text-slate-300 hover:text-white'}"
-            title="Show/hide extracted code snippets sidebar"
-          >
-            {#if showCodeSidebar}
-              <PanelRightClose class="w-3 h-3" />
-            {:else}
-              <PanelRightOpen class="w-3 h-3" />
-            {/if}
-            <span>Code ({allCodeSnippets.length})</span>
-          </button>
-        {/if}
-
         <button
           type="button"
           onclick={handleCopyLatest}
@@ -413,80 +307,10 @@
           {/if}
         </button>
 
-        {#if typerStatus.state === 'countdown' || typerStatus.state === 'typing' || typerStatus.state === 'paused' || typerStatus.state === 'tap'}
-          <div class="flex items-center gap-0.5 rounded-md border px-1.5 py-0.5 {typerStatus.state === 'countdown'
-            ? 'border-cyan-400/35 bg-cyan-500/15'
-            : typerStatus.state === 'tap'
-              ? 'border-amber-400/35 bg-amber-500/15'
-              : 'border-emerald-400/30 bg-emerald-500/15'}">
-            <span class="text-[10px] font-mono px-1 {typerStatus.state === 'countdown'
-              ? 'text-cyan-200 led-pulse'
-              : typerStatus.state === 'tap'
-                ? 'text-amber-200'
-                : 'text-emerald-200'}">
-              {typerStatus.state === 'countdown'
-                ? `Starting in ${typerStatus.remainingSecs ?? 0}s`
-                : typerStatus.state === 'tap'
-                  ? `Tap ${typerStatus.typedChars}/${typerStatus.totalChars}`
-                  : typerStatus.state === 'paused'
-                    ? 'Paused'
-                    : `${typerStatus.typedChars}/${typerStatus.totalChars}`}
-            </span>
-            {#if typerStatus.state === 'countdown'}
-              <button
-                type="button"
-                onclick={() => onResumeAutoType?.()}
-                class="rounded p-0.5 text-emerald-300 hover:bg-emerald-500/25 cursor-pointer"
-                title="Start typing immediately"
-              >
-                <Play class="w-3.5 h-3.5" />
-              </button>
-            {:else if typerStatus.state === 'paused'}
-              <button
-                type="button"
-                onclick={() => onResumeAutoType?.()}
-                class="rounded p-0.5 text-emerald-300 hover:bg-emerald-500/25 cursor-pointer"
-                title="Resume auto-typing (Play)"
-              >
-                <Play class="w-3.5 h-3.5" />
-              </button>
-            {:else if typerStatus.state === 'typing'}
-              <button
-                type="button"
-                onclick={() => onPauseAutoType?.()}
-                class="rounded p-0.5 text-amber-300 hover:bg-amber-500/25 cursor-pointer"
-                title="Pause auto-typing"
-              >
-                <Pause class="w-3.5 h-3.5" />
-              </button>
-            {/if}
-            <button
-              type="button"
-              onclick={() => onStopAutoType?.()}
-              class="rounded p-0.5 text-rose-300 hover:bg-rose-500/25 cursor-pointer"
-              title="End auto-typing (Esc)"
-            >
-              <Square class="w-3 h-3" />
-            </button>
-          </div>
-        {:else if activeSnippet}
-          <button
-            type="button"
-            onclick={() => onAutoTypeText(activeSnippet.code)}
-            class="rounded-md p-1 text-emerald-300 hover:bg-emerald-500/20 transition-colors cursor-pointer"
-            title={settings.typerDelaySecs > 0
-              ? `Auto-type selected code after ${settings.typerDelaySecs}s countdown (Esc cancels)`
-              : 'Auto-type selected code into your active editor (Esc stops)'}
-          >
-            <Keyboard class="w-3.5 h-3.5" />
-          </button>
-        {/if}
-
         <button
           type="button"
           onclick={() => {
             onChangeIndex(0);
-            selectedSnippetIndex = 0;
             if (onCreateSession) {
               onCreateSession();
             } else {
@@ -505,7 +329,6 @@
           disabled={effectiveSessions.length <= 1 && entries.length === 0}
           onclick={() => {
             onChangeIndex(0);
-            selectedSnippetIndex = 0;
             if (onDeleteSession && activeChat) {
               onDeleteSession(activeChat.id);
             } else {
@@ -531,7 +354,7 @@
 
     {#if fileDragActive}
       <div class="px-3 py-1.5 bg-emerald-500/15 border-b border-emerald-400/30 text-[11px] font-medium text-emerald-200 text-center shrink-0">
-        Drop image or text/code file to solve in this session
+        Drop an image or text file to ask about it in this chat
       </div>
     {:else if dropFeedback}
       <div
@@ -644,7 +467,7 @@
       </section>
     {/if}
 
-    <!-- Split Workspace: Main Session Thread (Left) + Extracted Code Snippets Sidebar (Right) -->
+    <!-- Main Session Thread -->
     <div class="flex-1 min-h-0 flex overflow-hidden">
       <!-- svelte-ignore a11y_click_events_have_key_events -->
       <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -686,24 +509,6 @@
                   </div>
                 {/if}
 
-                {#if showCodeSidebar && item.rendered.codeBlocks.length > 0}
-                  <button
-                    type="button"
-                    onclick={() => {
-                      const firstForTurn = allCodeSnippets.find((s) => s.key === `${item.entry.id}-0`);
-                      if (firstForTurn) selectedSnippetIndex = firstForTurn.index;
-                    }}
-                    class="inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/25 bg-emerald-500/[0.08] hover:bg-emerald-500/15 px-2.5 py-1 text-[11px] text-emerald-200 transition-colors cursor-pointer"
-                  >
-                    <Code2 class="w-3.5 h-3.5" />
-                    <span>
-                      {item.rendered.codeBlocks.length === 1
-                        ? `${item.rendered.codeBlocks[0].language} snippet shown in Code Sidebar →`
-                        : `${item.rendered.codeBlocks.length} code snippets shown in Code Sidebar →`}
-                    </span>
-                  </button>
-                {/if}
-
                 {#if item.entry.streaming}
                   <div class="mt-1 inline-flex items-center gap-1.5 text-[11px] text-emerald-300 font-mono">
                     <span class="h-1.5 w-1.5 rounded-full bg-emerald-400 led-pulse"></span>
@@ -733,89 +538,6 @@
         {/if}
       </div>
 
-      {#if showCodeSidebar && allCodeSnippets.length > 0 && activeSnippet}
-        <aside class="w-[265px] shrink-0 border-l border-white/10 bg-black/30 flex flex-col min-h-0">
-          <div class="px-2.5 py-2 border-b border-white/10 flex items-center justify-between gap-1.5 shrink-0">
-            <div class="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-300">
-              <Code2 class="w-3.5 h-3.5" />
-              <span>Code Sidebar</span>
-            </div>
-            <div class="flex items-center gap-1">
-              <button
-                type="button"
-                onclick={handleCopySidebarSnippet}
-                class="rounded px-2 py-0.5 text-[10px] bg-white/10 hover:bg-white/20 text-slate-200 cursor-pointer"
-                title="Copy snippet to clipboard"
-              >
-                {sidebarCopied ? 'Copied' : 'Copy'}
-              </button>
-              <button
-                type="button"
-                disabled={typerStatus.state !== 'idle'}
-                onclick={() => onAutoTypeText(activeSnippet.code)}
-                class="rounded px-2 py-0.5 text-[10px] bg-emerald-500/20 hover:bg-emerald-500/35 disabled:opacity-50 text-emerald-200 cursor-pointer"
-                title={settings.typerDelaySecs > 0
-                  ? `Auto-type this snippet after ${settings.typerDelaySecs}s countdown`
-                  : 'Auto-type this snippet into your editor'}
-              >
-                {typerStatus.state === 'countdown'
-                  ? `${typerStatus.remainingSecs ?? 0}s`
-                  : typerStatus.state === 'typing'
-                    ? 'Typing'
-                    : 'Type'}
-              </button>
-              {#if settings.typerTapEnabled}
-                <label
-                  class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] border cursor-pointer select-none transition-colors {typerStatus.state === 'tap' && tapSnippetKey === activeSnippet.key
-                    ? 'bg-amber-500/20 border-amber-400/40 text-amber-200'
-                    : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'}"
-                  title="Tap-to-Type: tick to output this snippet 1 char per keystroke (Esc stops)"
-                >
-                  <input
-                    type="checkbox"
-                    checked={typerStatus.state === 'tap' && tapSnippetKey === activeSnippet.key}
-                    disabled={typerStatus.state === 'countdown' || typerStatus.state === 'typing' || typerStatus.state === 'paused'}
-                    onchange={(e) => {
-                      if (e.currentTarget.checked) {
-                        tapSnippetKey = activeSnippet.key;
-                        onStartTapType?.(activeSnippet.code);
-                      } else {
-                        tapSnippetKey = null;
-                        onStopAutoType?.();
-                      }
-                    }}
-                    class="w-3 h-3 accent-amber-400 cursor-pointer"
-                  />
-                  <span>Tap</span>
-                </label>
-              {/if}
-            </div>
-          </div>
-
-          {#if allCodeSnippets.length > 1}
-            <div class="px-2 py-1.5 border-b border-white/10 flex items-center gap-1 overflow-x-auto shrink-0">
-              {#each allCodeSnippets as snip (snip.key)}
-                <button
-                  type="button"
-                  onclick={() => (selectedSnippetIndex = snip.index)}
-                  class="rounded px-1.5 py-0.5 text-[10px] font-mono shrink-0 cursor-pointer {activeSnippet.index === snip.index
-                    ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/30'
-                    : 'bg-white/5 text-slate-400 hover:text-slate-200'}"
-                >
-                  #{snip.index + 1} · {snip.language}
-                </button>
-              {/each}
-            </div>
-          {/if}
-
-          <div class="flex-1 overflow-auto hud-scroll p-2.5 select-text">
-            <div class="text-[9px] font-mono uppercase tracking-wider text-slate-400 mb-1.5">
-              {activeSnippet.language} · comment-free ready
-            </div>
-            <pre class="text-[11px] leading-relaxed font-mono text-emerald-100 whitespace-pre overflow-x-auto"><code>{activeSnippet.code}</code></pre>
-          </div>
-        </aside>
-      {/if}
     </div>
 
     <!-- Bottom Follow-Up Drawer with Voice Input & Clean Attribution -->
@@ -873,8 +595,7 @@
         </button>
       </div>
 
-      <div class="flex items-center justify-between px-1 text-[10px] text-slate-500">
-        <span>Active mode: <span class="text-slate-400 font-mono">{settings.activeSkill}</span></span>
+      <div class="flex items-center justify-end px-1 text-[10px] text-slate-500">
         <div class="flex items-center gap-2.5">
           <button
             type="button"

@@ -100,7 +100,7 @@ pub fn check_permissions() -> MacosPermissions {
 pub fn open_privacy_pane(kind: &str) -> Result<(), String> {
     let anchor = match kind.trim().to_ascii_lowercase().as_str() {
         "screen" | "screen_recording" => "Privacy_ScreenCapture",
-        "accessibility" | "typer" => "Privacy_Accessibility",
+        "accessibility" => "Privacy_Accessibility",
         "mic" | "microphone" => "Privacy_Microphone",
         other => return Err(format!("unknown macOS privacy setting `{other}`")),
     };
@@ -120,7 +120,7 @@ pub fn request_permission(kind: &str) -> Result<MacosPermissions, String> {
                 let _ = open_privacy_pane("screen");
             }
         }
-        "accessibility" | "typer" => {
+        "accessibility" => {
             if !has_accessibility_access() {
                 let _ = request_accessibility_access();
                 let _ = open_privacy_pane("accessibility");

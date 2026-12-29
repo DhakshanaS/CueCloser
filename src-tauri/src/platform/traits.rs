@@ -108,17 +108,10 @@ pub struct AudioChunk {
     pub samples: Vec<f32>,
 }
 
-/// Dual-channel audio capture contract (`You` microphone + `Interviewer` system loopback).
+/// Dual-channel audio capture contract (`Me` microphone + `Client` system loopback).
 pub trait AudioCapture: Send + Sync {
     fn start(&self, enable_mic: bool, enable_loopback: bool) -> Result<(), String>;
     fn stop(&self) -> Result<(), String>;
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TyperOptions {
-    pub wpm: u16,
-    pub trim_auto_indent: bool,
 }
 
 /// Reorders 4-byte pixel buffers between RGBA and BGRA in place using SIMD-friendly chunks.
@@ -126,10 +119,4 @@ pub fn swap_rb_channels_in_place(pixels: &mut [u8]) {
     for px in pixels.as_chunks_mut::<4>().0 {
         px.swap(0, 2);
     }
-}
-
-/// Optional humanized keystroke injector contract with abort semantics.
-pub trait KeyTyper: Send + Sync {
-    fn type_text(&self, text: &str, options: &TyperOptions) -> Result<(), String>;
-    fn cancel(&self);
 }

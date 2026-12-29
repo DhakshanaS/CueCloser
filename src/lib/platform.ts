@@ -66,14 +66,14 @@ export function getOsLabels(os?: string | null): OsLabels {
 export function getGlobalShortcutsForOs(os?: string | null): readonly ShortcutMeta[] {
   const labels = getOsLabels(os);
   return [
-    { keys: labels.snapKey, action: 'Snap full screen & solve' },
-    { keys: labels.snipKey, action: 'Snip screen area & solve' },
+    { keys: labels.snapKey, action: 'Ask AI about the full screen' },
+    { keys: labels.snipKey, action: 'Ask AI about a screen area' },
     { keys: labels.hideKey, action: 'Hide / show OpenCluely' },
     { keys: labels.clickThroughKey, action: 'Click through overlay toggle' },
     { keys: labels.micKey, action: 'Start / stop voice listening' },
     { keys: labels.chatKey, action: 'Open Answer & Chat box' },
     { keys: labels.settingsKey, action: 'Open / close Settings' },
     { keys: labels.panicKey, action: 'Hide everything & clear session' },
-    { keys: 'Esc', action: 'Stop auto-typing or cancel snip' },
+    { keys: 'Esc', action: 'Cancel snip' },
   ];
 }

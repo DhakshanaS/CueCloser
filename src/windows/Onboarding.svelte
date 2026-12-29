@@ -10,7 +10,7 @@
     ExternalLink,
     EyeOff,
     GripHorizontal,
-    Keyboard,
+    MessageSquare,
     KeyRound,
     Mic,
     Shield,
@@ -242,7 +242,7 @@
               {loadProgress < 50
                 ? 'Enabling screen-share invisibility & non-focus lock...'
                 : loadProgress < 90
-                  ? 'Preparing local OCR, voice engine & Code Sidebar...'
+                  ? 'Preparing local OCR & voice engine...'
                   : 'Workspace ready'}
             </p>
           </div>
@@ -373,7 +373,7 @@
 
                 <h1 class="text-lg font-semibold text-white">Undetectable AI Copilot Built for Live Screens</h1>
                 <p class="text-xs text-slate-300 leading-relaxed">
-                  Zero accounts, zero telemetry. OpenCluely hides from Zoom, Teams, Meet, Discord & OBS, hears audio invisibly offline, and types clean code without touching your clipboard.
+                  Zero accounts, zero telemetry. OpenCluely hides from Zoom, Teams, Meet, Discord & OBS, hears both sides of the call on your PC, and shows what to say next.
                 </p>
               </div>
 
@@ -389,9 +389,9 @@
                   <div class="text-[10px] text-slate-400 leading-snug">Hidden on recordings; clicking controls never triggers browser tab-switch alerts.</div>
                 </div>
                 <div class="rounded-xl border border-violet-400/20 bg-violet-500/[0.05] p-3 space-y-1.5">
-                  <Keyboard class="w-4 h-4 text-violet-300" />
-                  <div class="text-[11px] font-semibold text-slate-100">Snip & Code Auto-Type</div>
-                  <div class="text-[10px] text-slate-400 leading-snug">Instant screen/area OCR, clean Code Sidebar & Play/Pause humanized typing.</div>
+                  <MessageSquare class="w-4 h-4 text-violet-300" />
+                  <div class="text-[11px] font-semibold text-slate-100">Live Reply Cards</div>
+                  <div class="text-[10px] text-slate-400 leading-snug">A short reply from your own knowledge base each time the client finishes speaking.</div>
                 </div>
               </div>
 
@@ -602,15 +602,6 @@
                       </span>
                       {#if macosPermissions.microphone !== 'granted' && onRequestMacosPermission}
                         <button type="button" onclick={() => onRequestMacosPermission?.('microphone')} class="text-left text-cyan-300 hover:underline cursor-pointer">Open Settings</button>
-                      {/if}
-                    </div>
-                    <div class="rounded-lg border border-white/10 bg-black/30 p-2 flex flex-col gap-1">
-                      <span class="text-slate-300 font-medium">Accessibility</span>
-                      <span class="{macosPermissions.accessibility ? 'text-emerald-300' : 'text-slate-400'}">
-                        {macosPermissions.accessibility ? 'Granted' : 'Optional (Auto-Type)'}
-                      </span>
-                      {#if !macosPermissions.accessibility && onRequestMacosPermission}
-                        <button type="button" onclick={() => onRequestMacosPermission?.('accessibility')} class="text-left text-cyan-300 hover:underline cursor-pointer">Open Settings</button>
                       {/if}
                     </div>
                   </div>

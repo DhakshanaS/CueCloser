@@ -16,7 +16,7 @@ struct RunningWorkers {
     handles: Vec<JoinHandle<()>>,
 }
 
-/// Real Win32 WASAPI dual-channel capture (`You` microphone + `Interviewer` system loopback).
+/// Real Win32 WASAPI dual-channel capture (`Me` microphone + `Client` system loopback).
 pub struct WindowsAudioCapture {
     tx: UnboundedSender<AudioChunk>,
     err_tx: Option<UnboundedSender<(AudioSourceKind, String)>>,

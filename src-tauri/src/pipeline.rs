@@ -8,8 +8,6 @@ use crate::copilot::auto_reply;
 use crate::platform::traits::{
     AudioCapture, AudioChunk, AudioSourceKind, CaptureRect, CapturedFrame, OcrEngine, ScreenGrabber,
 };
-use crate::skills::loader::resolve_system_prompt;
-use crate::skills::profile::CandidateProfile;
 use crate::stt::asr::models::{TINYASR_VAD, file_path, is_installed, model_for_engine};
 use crate::stt::asr::worker::{Emit, Lanes, WorkerConfig, WorkerOutput, load_engine};
 use crate::stt::asr::{AsrEngine, Speaker, TurnConfig};
@@ -41,6 +39,14 @@ use crate::stt::gemini_live::GeminiLiveConfig;
 use gemini_live_worker::{VoiceUpdate, run_gemini_live_worker};
 
 const MAX_HISTORY_MESSAGES: usize = 30;
+/// System prompt of the chat: typed questions, screen captures and dropped files. Reply cards
+/// have their own, built from the knowledge base.
+const CHAT_PROMPT: &str = "You help a salesperson during a live sales call.\n\
+    Answer typed questions, call transcripts and screen content directly and briefly, in \
+    Markdown, so the answer can be read at a glance while talking.\n\
+    When asked what to say, give the words to say.\n\
+    Never make up a price, a feature, a date or a promise. When you do not know, say so.";
+
 const MAX_DROPPED_TEXT_BYTES: u64 = 512 * 1024;
 const MAX_DROPPED_IMAGE_BYTES: u64 = 10 * 1024 * 1024;
 
@@ -74,19 +80,19 @@ pub fn classify_dropped_file(path: &Path) -> Result<DroppedFileKind, String> {
         | "yml" | "toml" | "sh" => Ok(DroppedFileKind::Text),
         "png" | "jpg" | "jpeg" | "webp" => Ok(DroppedFileKind::Image),
         "" => Err(
-            "Dropped file has no extension; drop a .txt/.md/code file or PNG/JPEG/WEBP screenshot"
+            "Dropped file has no extension; drop a .txt/.md file or PNG/JPEG/WEBP image"
                 .to_string(),
         ),
         other => Err(format!(
-            "Unsupported dropped file `.{other}` (supported: text/code files and PNG/JPEG/WEBP images)"
+            "Unsupported dropped file `.{other}` (supported: text files and PNG/JPEG/WEBP images)"
         )),
     }
 }
 
-/// Reads a bounded UTF-8 text/code/resume file after validating extension and size.
+/// Reads a bounded UTF-8 text file after validating extension and size.
 pub fn read_dropped_text_file(path: &Path) -> Result<String, String> {
     if classify_dropped_file(path)? != DroppedFileKind::Text {
-        return Err("Drop a UTF-8 text or markdown file (.txt, .md, code)".to_string());
+        return Err("Drop a UTF-8 text or markdown file (.txt, .md)".to_string());
     }
     let meta = std::fs::metadata(path)
         .map_err(|e| format!("Failed inspecting dropped file {}: {e}", path.display()))?;
@@ -642,28 +648,20 @@ impl PipelineRuntime {
 
     pub async fn run_prompt_with_stream<F>(
         &self,
-        app: &AppHandle,
         settings: &AppSettings,
-        profile: &CandidateProfile,
         input: PromptRunInput,
         mut on_delta: F,
     ) -> Result<String, String>
     where
         F: FnMut(StreamDelta),
     {
-        let sys_prompt = resolve_system_prompt(
-            Some(app),
-            &settings.active_skill,
-            &settings.coding_language,
-            Some(&profile.to_prompt_context()),
-        );
         let using_override = input.history_override.is_some();
         let history = input
             .history_override
             .unwrap_or_else(|| self.snapshot_history());
         let req = InferenceRequest {
             request_id: input.request_id.clone(),
-            system_prompt: sys_prompt,
+            system_prompt: CHAT_PROMPT.to_string(),
             history,
             user_prompt: input.prompt.clone(),
             image_jpeg: input.image_jpeg,
@@ -826,7 +824,7 @@ fn analyze_captured_frame(
                 Ok(ocr) if ocr.text.len() >= 24 => {
                     let preview = ocr.text.chars().take(120).collect::<String>();
                     let prompt = format!(
-                        "Analyze this extracted {source_label} content ({} lines, {}ms local OCR) and provide the best solution:\n\n{}",
+                        "Analyze this extracted {source_label} content ({} lines, {}ms local OCR) and answer it, or say what matters in it for the call:\n\n{}",
                         ocr.line_count, ocr.elapsed_ms, ocr.text
                     );
                     return Ok((
@@ -849,7 +847,9 @@ fn analyze_captured_frame(
                             ocr_elapsed_ms: Some(ocr.elapsed_ms),
                             ocr_preview: ocr.text,
                         },
-                        format!("Analyze this {source_label} and solve or explain clearly."),
+                        format!(
+                            "Analyze this {source_label} and answer it, or say what matters in it for the call."
+                        ),
                         Some(jpeg),
                     ));
                 }
@@ -867,7 +867,9 @@ fn analyze_captured_frame(
                 ocr_elapsed_ms: None,
                 ocr_preview: String::new(),
             },
-            format!("Analyze this {source_label} and solve or explain clearly."),
+            format!(
+                "Analyze this {source_label} and answer it, or say what matters in it for the call."
+            ),
             Some(jpeg),
         ))
     }
@@ -1221,11 +1223,11 @@ mod tests {
     #[test]
     fn classify_dropped_file_accepts_text_and_images_case_insensitively() {
         assert_eq!(
-            classify_dropped_file(Path::new("resume.MD")).unwrap(),
+            classify_dropped_file(Path::new("notes.MD")).unwrap(),
             DroppedFileKind::Text
         );
         assert_eq!(
-            classify_dropped_file(Path::new("solution.rs")).unwrap(),
+            classify_dropped_file(Path::new("accounts.csv")).unwrap(),
             DroppedFileKind::Text
         );
         assert_eq!(
@@ -1240,9 +1242,9 @@ mod tests {
     fn read_dropped_text_file_reads_valid_utf8_and_rejects_images() {
         let dir = std::env::temp_dir();
         let file = dir.join("opencluely_drag_drop_test.txt");
-        std::fs::write(&file, "Senior Rust & TypeScript Engineer").expect("write test fixture");
+        std::fs::write(&file, "Acme Inc, 40 seats").expect("write test fixture");
         let loaded = read_dropped_text_file(&file).expect("read dropped text");
-        assert_eq!(loaded, "Senior Rust & TypeScript Engineer");
+        assert_eq!(loaded, "Acme Inc, 40 seats");
         let _ = std::fs::remove_file(&file);
 
         assert!(read_dropped_text_file(Path::new("photo.png")).is_err());

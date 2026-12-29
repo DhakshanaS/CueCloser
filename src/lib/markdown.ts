@@ -6,10 +6,6 @@ export interface RenderedMarkdown {
   codeBlocks: Array<{ language: string; code: string }>;
 }
 
-export interface MarkdownRenderOptions {
-  stripCodeBlocksToSidebar?: boolean;
-}
-
 const MATH_TOKEN_PREFIX = 'OPENCLUELY_MATH_TOKEN_';
 
 function escapeHtml(raw: string): string {
@@ -80,10 +76,7 @@ function protectMathSegments(markdown: string): {
 /**
  * Renders untrusted LLM Markdown into sanitized HTML with KaTeX math and indexed copyable code blocks.
  */
-export function renderAssistantMarkdown(
-  source: string,
-  options: MarkdownRenderOptions = {}
-): RenderedMarkdown {
+export function renderAssistantMarkdown(source: string): RenderedMarkdown {
   if (!source.trim()) {
     return { html: '', codeBlocks: [] };
   }
@@ -109,16 +102,12 @@ export function renderAssistantMarkdown(
     const index = codeBlocks.length;
     const normalizedLang = (lang ?? 'text').trim().toLowerCase() || 'text';
     codeBlocks.push({ language: normalizedLang, code: codeText });
-    if (options.stripCodeBlocksToSidebar) {
-      return '';
-    }
     return [
       `<div class="hud-code-block group relative my-3 rounded-lg border border-white/10 bg-black/50 overflow-hidden" data-code-index="${index}">`,
       `<div class="flex items-center justify-between px-3 py-1.5 border-b border-white/10 bg-white/[0.03] text-[11px] text-slate-400 font-mono">`,
       `<span>${escapeHtml(normalizedLang)}</span>`,
       `<div class="flex items-center gap-1.5">`,
       `<button type="button" data-action="copy-code" data-code-index="${index}" class="px-2 py-0.5 rounded bg-white/10 hover:bg-white/20 text-slate-200 transition-colors cursor-pointer">Copy</button>`,
-      `<button type="button" data-action="type-code" data-code-index="${index}" class="px-2 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-200 transition-colors cursor-pointer" title="Humanized Auto-Type (Esc stops)">Type</button>`,
       `</div>`,
       `</div>`,
       `<pre class="p-3 overflow-x-auto text-[12px] leading-relaxed font-mono text-slate-100"><code class="language-${escapeHtml(normalizedLang)}">${escapeHtml(codeText)}</code></pre>`,

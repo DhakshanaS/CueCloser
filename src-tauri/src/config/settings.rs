@@ -54,10 +54,6 @@ pub struct ProviderRoute {
     pub enabled: bool,
 }
 
-fn default_typer_delay_secs() -> u8 {
-    5
-}
-
 fn default_true() -> bool {
     true
 }
@@ -69,8 +65,6 @@ fn default_gemini_live_model() -> String {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
-    pub coding_language: String,
-    pub active_skill: String,
     pub audio_source_mode: AudioSourceMode,
     pub stt_engine: SttEngineMode,
     /// Live API model for the Gemini Live voice engine.
@@ -100,12 +94,6 @@ pub struct AppSettings {
     pub stealth: StealthConfig,
     pub window_gap_px: u32,
     pub routes: Vec<ProviderRoute>,
-    pub typer_wpm: u16,
-    pub typer_trim_indent: bool,
-    #[serde(default = "default_typer_delay_secs")]
-    pub typer_delay_secs: u8,
-    #[serde(default)]
-    pub typer_tap_enabled: bool,
     pub onboarding_completed: bool,
 }
 
@@ -125,8 +113,6 @@ impl AppSettings {
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
-            coding_language: "cpp".to_string(),
-            active_skill: "dsa".to_string(),
             audio_source_mode: AudioSourceMode::Dual,
             stt_engine: SttEngineMode::TinyAsr,
             gemini_live_model: default_gemini_live_model(),
@@ -191,10 +177,6 @@ impl Default for AppSettings {
                     enabled: false,
                 },
             ],
-            typer_wpm: 88,
-            typer_trim_indent: true,
-            typer_delay_secs: default_typer_delay_secs(),
-            typer_tap_enabled: false,
             onboarding_completed: false,
         }
     }
@@ -223,7 +205,6 @@ pub fn normalize_loaded_settings(mut settings: AppSettings) -> AppSettings {
         }
     }
     settings.stealth.click_through = false;
-    settings.typer_delay_secs = settings.typer_delay_secs.min(15);
     for preset in AppSettings::default().routes {
         if !settings
             .routes
@@ -342,7 +323,6 @@ mod tests {
             assert!(base.listener_settings_differ(&next), "{next:?}");
         }
         let mut other = base.clone();
-        other.active_skill = "system_design".to_string();
         other.stealth.opacity = 0.5;
         other.live_watch_enabled = true;
         assert!(!base.listener_settings_differ(&other));
@@ -351,7 +331,7 @@ mod tests {
     #[test]
     fn settings_round_trip_preserves_stealth_and_routes() {
         let mut s = AppSettings {
-            coding_language: "rust".to_string(),
+            asr_language: "hi".to_string(),
             ..Default::default()
         };
         s.stealth.opaque_mode = true;
@@ -359,7 +339,7 @@ mod tests {
 
         let json = serde_json::to_string(&s).expect("serialize settings");
         let parsed: AppSettings = serde_json::from_str(&json).expect("deserialize settings");
-        assert_eq!(parsed.coding_language, "rust");
+        assert_eq!(parsed.asr_language, "hi");
         assert!(parsed.stealth.opaque_mode);
         assert!((parsed.stealth.opacity - 0.85).abs() < f32::EPSILON);
     }
@@ -462,7 +442,7 @@ mod tests {
     /// A saved settings file with a few values that differ from the defaults, changed by `edit`.
     fn saved_settings_json(edit: impl FnOnce(&mut Value)) -> String {
         let mut saved = AppSettings {
-            coding_language: "rust".to_string(),
+            asr_language: "hi".to_string(),
             vad_silence_ms: 2400,
             ..Default::default()
         };
@@ -487,7 +467,7 @@ mod tests {
     }
 
     fn assert_saved_values_kept(loaded: &AppSettings) {
-        assert_eq!(loaded.coding_language, "rust");
+        assert_eq!(loaded.asr_language, "hi");
         assert_eq!(loaded.vad_silence_ms, 2400);
         assert_eq!(
             model_of(loaded, LlmProviderId::Gemini),
@@ -526,15 +506,28 @@ mod tests {
     }
 
     #[test]
+    fn a_file_with_the_removed_coding_settings_keeps_the_rest() {
+        let raw = saved_settings_json(|json| {
+            json["codingLanguage"] = "cpp".into();
+            json["activeSkill"] = "dsa".into();
+            json["typerWpm"] = 88.into();
+            json["typerTrimIndent"] = true.into();
+            json["typerDelaySecs"] = 5.into();
+            json["typerTapEnabled"] = false.into();
+        });
+        assert_saved_values_kept(&parse_saved_settings(&raw));
+    }
+
+    #[test]
     fn a_value_this_version_cannot_read_gets_its_default_and_the_rest_stays() {
         let raw = saved_settings_json(|json| {
             json["sttEngine"] = "an-engine-from-a-newer-version".into();
-            json["typerWpm"] = "fast".into();
+            json["windowGapPx"] = "wide".into();
         });
         let loaded = parse_saved_settings(&raw);
         let defaults = AppSettings::default();
         assert_eq!(loaded.stt_engine, defaults.stt_engine);
-        assert_eq!(loaded.typer_wpm, defaults.typer_wpm);
+        assert_eq!(loaded.window_gap_px, defaults.window_gap_px);
         assert_saved_values_kept(&loaded);
     }
 
@@ -571,9 +564,9 @@ mod tests {
 
     #[test]
     fn text_that_is_not_a_settings_object_gives_the_defaults() {
-        for raw in ["", "not json", "[]", "{\"codingLanguage\":"] {
+        for raw in ["", "not json", "[]", "{\"asrLanguage\":"] {
             let loaded = parse_saved_settings(raw);
-            assert_eq!(loaded.coding_language, "cpp", "{raw:?}");
+            assert_eq!(loaded.asr_language, "en", "{raw:?}");
         }
     }
 

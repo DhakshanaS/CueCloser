@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
   import {
     AlertCircle,
     Camera,
@@ -15,8 +14,6 @@
     Shield,
     X,
   } from 'lucide-svelte';
-  import DropdownMenu from '../components/DropdownMenu.svelte';
-  import { BUILTIN_SKILLS, CODING_LANGUAGES, findSkill } from '../lib/catalog';
   import { handleDragRegionMouseDown } from '../lib/drag';
   import { getOsLabels } from '../lib/platform';
   import { errorNeedsSettingsAction } from '../lib/readiness';
@@ -32,20 +29,16 @@
     aiBlockedReason?: string | null;
     fileDragActive?: boolean;
     dropFeedback?: string | null;
-    collapsePopoversTick?: number;
     updateState?: AppUpdateState | null;
     onSnap: () => void;
     onSnip: () => void;
     onToggleMic: () => void;
     onCycleAudioMode: (mode: AudioSourceMode) => void;
-    onSelectSkill: (skillId: string) => void;
-    onSelectLanguage: (langId: string) => void;
     onToggleAnswer: () => void;
     onToggleClickThrough: () => void;
     onOpenSettings: () => void;
     onOpenUpdateSettings?: () => void;
     onHideAll: () => void;
-    onPopoverStateChange: (open: boolean) => void;
     onDismissFeedback?: () => void;
   }
 
@@ -59,32 +52,20 @@
     aiBlockedReason = null,
     fileDragActive = false,
     dropFeedback = null,
-    collapsePopoversTick = 0,
     updateState = null,
     onSnap,
     onSnip,
     onToggleMic,
     onCycleAudioMode,
-    onSelectSkill,
-    onSelectLanguage,
     onToggleAnswer,
     onToggleClickThrough,
     onOpenSettings,
     onOpenUpdateSettings = onOpenSettings,
     onHideAll,
-    onPopoverStateChange,
     onDismissFeedback = () => {},
   }: Props = $props();
 
-  let skillMenuOpen = $state(false);
-  let langMenuOpen = $state(false);
-  let manualCollapseCount = $state(0);
-  let leaveCollapseTimer: ReturnType<typeof setTimeout> | null = null;
-  let lastNotifiedPopoverOpen = false;
   const osLabels = $derived(getOsLabels(platformOs));
-  const effectiveCollapseSignal = $derived(collapsePopoversTick + manualCollapseCount);
-
-  const activeSkillMeta = $derived(findSkill(settings.activeSkill));
   const hasUpdateNotice = $derived(
     updateState?.status === 'available' ||
       updateState?.status === 'downloading' ||
@@ -103,48 +84,6 @@
       : `background: rgba(11, 13, 18, ${Math.max(0.35, Math.min(0.98, settings.stealth.opacity)).toFixed(2)});`
   );
 
-  function notifyPopover(open: boolean) {
-    if (open === lastNotifiedPopoverOpen) return;
-    lastNotifiedPopoverOpen = open;
-    onPopoverStateChange(open);
-  }
-
-  onDestroy(() => {
-    cancelLeaveCollapse();
-  });
-
-  function cancelLeaveCollapse() {
-    if (leaveCollapseTimer) {
-      clearTimeout(leaveCollapseTimer);
-      leaveCollapseTimer = null;
-    }
-  }
-
-  function collapseAllMenus() {
-    cancelLeaveCollapse();
-    if (skillMenuOpen || langMenuOpen) {
-      manualCollapseCount += 1;
-      skillMenuOpen = false;
-      langMenuOpen = false;
-      notifyPopover(false);
-    }
-  }
-
-  function scheduleLeaveCollapse() {
-    if (!skillMenuOpen && !langMenuOpen) return;
-    cancelLeaveCollapse();
-    leaveCollapseTimer = setTimeout(() => {
-      collapseAllMenus();
-    }, 120);
-  }
-
-  function updatePopoverHeight(which: 'skill' | 'lang', open: boolean) {
-    cancelLeaveCollapse();
-    if (which === 'skill') skillMenuOpen = open;
-    else langMenuOpen = open;
-    notifyPopover(skillMenuOpen || langMenuOpen);
-  }
-
   function nextAudioMode() {
     const order: AudioSourceMode[] = ['dual', 'loopback', 'mic'];
     const idx = order.indexOf(settings.audioSourceMode);
@@ -152,18 +91,7 @@
   }
 </script>
 
-<!-- svelte-ignore a11y_no_static_element_interactions -->
-<div
-  class="w-full h-full flex flex-col items-stretch p-1"
-  onmouseenter={cancelLeaveCollapse}
-  onmouseleave={scheduleLeaveCollapse}
-  onpointerdown={(e) => {
-    // Clicking invisible transparent padding below/around open dropdown immediately restores compact height.
-    if (e.target === e.currentTarget) {
-      collapseAllMenus();
-    }
-  }}
->
+<div class="w-full h-full flex flex-col items-stretch p-1">
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
     onmousedown={handleDragRegionMouseDown}
@@ -190,14 +118,11 @@
       <button
         type="button"
         aria-disabled={Boolean(aiBlockedReason)}
-        onclick={() => {
-          collapseAllMenus();
-          onSnap();
-        }}
+        onclick={onSnap}
         class="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors {aiBlockedReason
           ? 'opacity-50 text-rose-300/90 hover:bg-rose-500/15 cursor-not-allowed'
           : 'hover:bg-white/10 text-slate-100 cursor-pointer'}"
-        title={aiBlockedReason ?? `Snap screen & solve (${osLabels.snapKey})`}
+        title={aiBlockedReason ?? `Ask AI about the screen (${osLabels.snapKey})`}
       >
         <Camera class="w-3.5 h-3.5 {aiBlockedReason ? 'text-rose-400' : 'text-emerald-300'}" />
         <span>Snap</span>
@@ -206,10 +131,7 @@
       <button
         type="button"
         aria-disabled={Boolean(aiBlockedReason)}
-        onclick={() => {
-          collapseAllMenus();
-          onSnip();
-        }}
+        onclick={onSnip}
         class="inline-flex items-center justify-center rounded-lg p-1.5 transition-colors {aiBlockedReason
           ? 'opacity-50 text-rose-300/90 hover:bg-rose-500/15 cursor-not-allowed'
           : 'hover:bg-white/10 text-slate-300 hover:text-white cursor-pointer'}"
@@ -226,10 +148,7 @@
       <button
         type="button"
         aria-disabled={Boolean(!listening && voiceBlockedReason)}
-        onclick={() => {
-          collapseAllMenus();
-          onToggleMic();
-        }}
+        onclick={onToggleMic}
         class="relative inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors {listening
           ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/30 cursor-pointer'
           : voiceBlockedReason
@@ -252,10 +171,7 @@
 
       <button
         type="button"
-        onclick={() => {
-          collapseAllMenus();
-          nextAudioMode();
-        }}
+        onclick={nextAudioMode}
         class="rounded px-1.5 py-0.5 text-[10px] font-mono uppercase tracking-wider text-slate-400 hover:text-slate-100 hover:bg-white/10 transition-colors cursor-pointer"
         title="Audio channel mode: Dual / Loopback / Mic"
       >
@@ -269,49 +185,11 @@
 
     <div class="h-4 w-px bg-white/10 shrink-0"></div>
 
-    <!-- In-DOM Skill & Language Selectors (zero native <select> capture leaks) -->
-    <div class="flex items-center gap-0.5">
-      <DropdownMenu
-        value={settings.activeSkill}
-        maxHeightClass="max-h-[172px]"
-        collapseSignal={effectiveCollapseSignal}
-        options={BUILTIN_SKILLS.map((s) => ({
-          id: s.id,
-          label: s.name,
-          shortLabel: s.shortLabel,
-          description: s.description,
-        }))}
-        onSelect={onSelectSkill}
-        onOpenChange={(open) => updatePopoverHeight('skill', open)}
-      />
-
-      {#if activeSkillMeta.requiresCodeLanguage !== false}
-        <DropdownMenu
-          value={settings.codingLanguage}
-          align="right"
-          maxHeightClass="max-h-[172px]"
-          collapseSignal={effectiveCollapseSignal}
-          options={CODING_LANGUAGES.map((l) => ({
-            id: l.id,
-            label: l.label,
-            shortLabel: l.shortLabel,
-          }))}
-          onSelect={onSelectLanguage}
-          onOpenChange={(open) => updatePopoverHeight('lang', open)}
-        />
-      {/if}
-    </div>
-
-    <div class="h-4 w-px bg-white/10 shrink-0"></div>
-
     <!-- Right Controls -->
     <div class="flex items-center gap-0.5 shrink-0">
       <button
         type="button"
-        onclick={() => {
-          collapseAllMenus();
-          onToggleAnswer();
-        }}
+        onclick={onToggleAnswer}
         class="rounded-lg p-1.5 transition-colors cursor-pointer {answerOpen
           ? 'bg-white/15 text-white'
           : 'text-slate-300 hover:bg-white/10 hover:text-white'}"
@@ -323,10 +201,7 @@
       {#if hasUpdateNotice}
         <button
           type="button"
-          onclick={() => {
-            collapseAllMenus();
-            onOpenUpdateSettings();
-          }}
+          onclick={onOpenUpdateSettings}
           class="relative rounded-lg p-1.5 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 border border-emerald-400/30 transition-colors cursor-pointer"
           title={updateTooltip}
         >
@@ -337,10 +212,7 @@
 
       <button
         type="button"
-        onclick={() => {
-          collapseAllMenus();
-          onOpenSettings();
-        }}
+        onclick={onOpenSettings}
         class="rounded-lg p-1.5 text-slate-300 hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
         title={`Settings & API Keys (${osLabels.settingsKey})`}
       >
@@ -355,10 +227,7 @@
 
       <button
         type="button"
-        onclick={() => {
-          collapseAllMenus();
-          onToggleClickThrough();
-        }}
+        onclick={onToggleClickThrough}
         class="rounded-lg p-1.5 transition-colors cursor-pointer {settings.stealth.clickThrough
           ? 'bg-amber-500/20 text-amber-300'
           : 'text-slate-300 hover:bg-white/10 hover:text-white'}"
@@ -369,10 +238,7 @@
 
       <button
         type="button"
-        onclick={() => {
-          collapseAllMenus();
-          onHideAll();
-        }}
+        onclick={onHideAll}
         class="rounded-lg p-1.5 text-slate-400 hover:bg-white/10 hover:text-slate-100 transition-colors cursor-pointer"
         title={`Hide OpenCluely (${osLabels.hideKey} · Panic clear ${osLabels.panicKey})`}
       >
@@ -380,7 +246,7 @@
       </button>
     </div>
   </div>
-  {#if dropFeedback && !skillMenuOpen && !langMenuOpen}
+  {#if dropFeedback}
     <div
       role="alert"
       class="mx-auto mt-1 max-w-[548px] flex items-center gap-1.5 rounded-lg border border-rose-400/35 bg-[#0b0d12]/95 px-2.5 py-1 text-[10px] text-rose-200 shadow-lg"

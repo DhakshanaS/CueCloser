@@ -7,13 +7,11 @@ import CommandPill from '../windows/CommandPill.svelte';
 import Onboarding from '../windows/Onboarding.svelte';
 import SettingsDrawer from '../windows/SettingsDrawer.svelte';
 
-describe('DropdownMenu & CommandPill interactive flow', () => {
-  it('can reopen dropdowns and pick options after auto-collapse signal', () => {
+describe('CommandPill', () => {
+  it('offers no answer modes or coding languages', () => {
     const target = document.createElement('div');
     document.body.appendChild(target);
 
-    const onSelectSkill = vi.fn();
-    const onPopoverStateChange = vi.fn();
     const instance = mount(CommandPill, {
       target,
       props: {
@@ -26,100 +24,29 @@ describe('DropdownMenu & CommandPill interactive flow', () => {
         },
         listening: false,
         answerOpen: false,
-        collapsePopoversTick: 1,
         onSnap: vi.fn(),
         onSnip: vi.fn(),
         onToggleMic: vi.fn(),
         onCycleAudioMode: vi.fn(),
-        onSelectSkill,
-        onSelectLanguage: vi.fn(),
         onToggleAnswer: vi.fn(),
         onToggleClickThrough: vi.fn(),
         onOpenSettings: vi.fn(),
         onHideAll: vi.fn(),
-        onPopoverStateChange,
       },
     });
     flushSync();
 
-    const getSkillTrigger = () =>
-      Array.from(target.querySelectorAll('button')).find((b) =>
-        b.textContent?.includes('DSA')
-      ) as HTMLButtonElement;
-
-    // 1. Open skill dropdown and pick an option even when collapsePopoversTick > 0!
-    getSkillTrigger().click();
-    flushSync();
-    expect(target.querySelector('[role="listbox"]')).not.toBeNull();
-
-    const sysDesignOpt = Array.from(target.querySelectorAll('[role="option"]')).find((b) =>
-      b.textContent?.includes('System Design')
-    ) as HTMLButtonElement;
-    sysDesignOpt.click();
-    flushSync();
-    expect(onSelectSkill).toHaveBeenCalledWith('system_design');
-    expect(target.querySelector('[role="listbox"]')).toBeNull();
-
-    // 2. Reopening dropdown immediately afterwards MUST keep it open!
-    getSkillTrigger().click();
-    flushSync();
-    expect(target.querySelector('[role="listbox"]')).not.toBeNull();
+    // The answer modes and coding languages of the interview app are gone.
+    for (const word of ['DSA', 'C++', 'System Design']) {
+      expect(target.textContent).not.toContain(word);
+    }
+    expect(target.querySelector('[aria-haspopup="listbox"]')).toBeNull();
+    expect(target.textContent).toContain('Snap');
 
     unmount(instance);
     target.remove();
   });
 
-  it('includes Pseudo Code in the language dropdown and selects pseudocode', () => {
-    const target = document.createElement('div');
-    document.body.appendChild(target);
-
-    const onSelectLanguage = vi.fn();
-    const instance = mount(CommandPill, {
-      target,
-      props: {
-        settings: structuredClone(defaultSettings),
-        stealth: {
-          captureExcluded: true,
-          nonActivating: true,
-          layeredStripped: true,
-          summary: 'ok',
-        },
-        listening: false,
-        answerOpen: false,
-        collapsePopoversTick: 0,
-        onSnap: vi.fn(),
-        onSnip: vi.fn(),
-        onToggleMic: vi.fn(),
-        onCycleAudioMode: vi.fn(),
-        onSelectSkill: vi.fn(),
-        onSelectLanguage,
-        onToggleAnswer: vi.fn(),
-        onToggleClickThrough: vi.fn(),
-        onOpenSettings: vi.fn(),
-        onHideAll: vi.fn(),
-        onPopoverStateChange: vi.fn(),
-      },
-    });
-    flushSync();
-
-    const langTrigger = Array.from(target.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('C++')
-    ) as HTMLButtonElement;
-    langTrigger.click();
-    flushSync();
-
-    const pseudoOpt = Array.from(target.querySelectorAll('[role="option"]')).find((b) =>
-      b.textContent?.includes('Pseudo Code')
-    ) as HTMLButtonElement;
-    expect(pseudoOpt).toBeTruthy();
-    pseudoOpt.click();
-    flushSync();
-
-    expect(onSelectLanguage).toHaveBeenCalledWith('pseudocode');
-
-    unmount(instance);
-    target.remove();
-  });
 });
 
 describe('SettingsDrawer tabs & API key UI', () => {
@@ -141,11 +68,9 @@ describe('SettingsDrawer tabs & API key UI', () => {
         apiKeysConfigured: {},
         asrModels: [],
         downloadProgress: null,
-        profile: { resumeSummary: '', targetRole: '', jobDescription: '' },
         onSave: vi.fn(),
         onSaveKey,
         onDownloadAsr: vi.fn(),
-        onSaveProfile: vi.fn(),
         onClose: vi.fn(),
         onQuit: vi.fn(),
       },
@@ -161,9 +86,12 @@ describe('SettingsDrawer tabs & API key UI', () => {
     flushSync();
     expect(target.textContent).toContain('Voice Recognition Engine');
 
-    findTab('Skills & Profile').click();
+    findTab('Screen').click();
     flushSync();
-    expect(target.textContent).toContain('Your Resume & Role Context');
+    expect(target.textContent).toContain('Fast Local Screen Reader');
+    for (const gone of ['Resume', 'Coding Language', 'Auto-Type', 'Tap-to-Type']) {
+      expect(target.textContent).not.toContain(gone);
+    }
 
     findTab('Stealth & Keys').click();
     flushSync();
@@ -234,7 +162,7 @@ describe('Onboarding Step 2 API key setup', () => {
     expect(target.textContent).toContain('Invisible on Screen Share');
     expect(target.textContent).toContain('Invisible Audio Input');
     expect(target.textContent).toContain('Stealth Screen & Focus');
-    expect(target.textContent).toContain('Snip & Code Auto-Type');
+    expect(target.textContent).toContain('Live Reply Cards');
 
     const repoBadge = target.querySelector('button[title="Open TechyCSR/OpenCluely on GitHub"]') as HTMLButtonElement;
     expect(repoBadge.textContent).toContain('1,229');
@@ -267,103 +195,13 @@ describe('Onboarding Step 2 API key setup', () => {
   });
 });
 
-describe('AnswerDeck auto-type Play/Pause/End & Pill settings click', () => {
-  it('renders Pause/Play/End buttons during auto-type and dispatches callbacks', () => {
-    const target = document.createElement('div');
-    document.body.appendChild(target);
-
-    const onPauseAutoType = vi.fn();
-    const onStopAutoType = vi.fn();
-    const instance = mount(AnswerDeck, {
-      target,
-      props: {
-        settings: structuredClone(defaultSettings),
-        entries: [
-          {
-            id: '1',
-            prompt: 'solve',
-            source: 'screen',
-            skillId: 'dsa',
-            content: '```cpp\nint x = 1;\n```',
-            streaming: false,
-            createdAt: Date.now(),
-          },
-        ],
-        activeIndex: 0,
-        liveTranscript: null,
-        typerStatus: { state: 'typing', typedChars: 4, totalChars: 10 },
-        onChangeIndex: vi.fn(),
-        onSubmitFollowUp: vi.fn(),
-        onSolveTranscript: vi.fn(),
-        onCopyText: vi.fn(),
-        onAutoTypeText: vi.fn(),
-        onPauseAutoType,
-        onResumeAutoType: vi.fn(),
-        onStopAutoType,
-        onClearHistory: vi.fn(),
-        onClose: vi.fn(),
-        onInputFocusChange: vi.fn(),
-      },
-    });
-    flushSync();
-
-    expect(target.textContent).toContain('4/10');
-    const pauseBtn = target.querySelector('button[title="Pause auto-typing"]') as HTMLButtonElement;
-    const stopBtn = target.querySelector('button[title="End auto-typing (Esc)"]') as HTMLButtonElement;
-    expect(pauseBtn).not.toBeNull();
-    expect(stopBtn).not.toBeNull();
-    pauseBtn.click();
-    stopBtn.click();
-    expect(onPauseAutoType).toHaveBeenCalledTimes(1);
-    expect(onStopAutoType).toHaveBeenCalledTimes(1);
-
-    unmount(instance);
-    target.remove();
-
-    // Verify Play (Resume) button when paused
-    const pausedTarget = document.createElement('div');
-    document.body.appendChild(pausedTarget);
-    const onResumeAutoType = vi.fn();
-    const pausedInstance = mount(AnswerDeck, {
-      target: pausedTarget,
-      props: {
-        settings: structuredClone(defaultSettings),
-        entries: [],
-        activeIndex: 0,
-        liveTranscript: null,
-        typerStatus: { state: 'paused', typedChars: 4, totalChars: 10 },
-        onChangeIndex: vi.fn(),
-        onSubmitFollowUp: vi.fn(),
-        onSolveTranscript: vi.fn(),
-        onCopyText: vi.fn(),
-        onAutoTypeText: vi.fn(),
-        onPauseAutoType: vi.fn(),
-        onResumeAutoType,
-        onStopAutoType: vi.fn(),
-        onClearHistory: vi.fn(),
-        onClose: vi.fn(),
-        onInputFocusChange: vi.fn(),
-      },
-    });
-    flushSync();
-
-    expect(pausedTarget.textContent).toContain('Paused');
-    const playBtn = pausedTarget.querySelector('button[title="Resume auto-typing (Play)"]') as HTMLButtonElement;
-    expect(playBtn).not.toBeNull();
-    playBtn.click();
-    expect(onResumeAutoType).toHaveBeenCalledTimes(1);
-
-    unmount(pausedInstance);
-    pausedTarget.remove();
-  });
-
-  it('triggers Settings and Snip buttons cleanly and collapses open menus', () => {
+describe('Pill settings click', () => {
+  it('triggers Settings and Snip buttons', () => {
     const target = document.createElement('div');
     document.body.appendChild(target);
 
     const onOpenSettings = vi.fn();
     const onSnip = vi.fn();
-    const onPopoverStateChange = vi.fn();
     const instance = mount(CommandPill, {
       target,
       props: {
@@ -376,28 +214,17 @@ describe('AnswerDeck auto-type Play/Pause/End & Pill settings click', () => {
         },
         listening: false,
         answerOpen: false,
-        collapsePopoversTick: 0,
         onSnap: vi.fn(),
         onSnip,
         onToggleMic: vi.fn(),
         onCycleAudioMode: vi.fn(),
-        onSelectSkill: vi.fn(),
-        onSelectLanguage: vi.fn(),
         onToggleAnswer: vi.fn(),
         onToggleClickThrough: vi.fn(),
         onOpenSettings,
         onHideAll: vi.fn(),
-        onPopoverStateChange,
       },
     });
     flushSync();
-
-    const skillBtn = Array.from(target.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('DSA')
-    ) as HTMLButtonElement;
-    skillBtn.click();
-    flushSync();
-    expect(target.querySelector('[role="listbox"]')).not.toBeNull();
 
     const settingsBtn = Array.from(target.querySelectorAll('button')).find((b) =>
       b.title.includes('Settings & API Keys')
@@ -405,7 +232,6 @@ describe('AnswerDeck auto-type Play/Pause/End & Pill settings click', () => {
     settingsBtn.click();
     flushSync();
     expect(onOpenSettings).toHaveBeenCalledTimes(1);
-    expect(target.querySelector('[role="listbox"]')).toBeNull();
 
     const snipBtn = Array.from(target.querySelectorAll('button')).find((b) =>
       b.title.includes('Select region snip')
@@ -428,7 +254,6 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and speech model
     const onClearHistory = vi.fn();
     const onOpenUrl = vi.fn();
     const onCopyText = vi.fn();
-    const onAutoTypeText = vi.fn();
     const onSelectSession = vi.fn();
     const onCreateSession = vi.fn();
     const onDeleteSession = vi.fn();
@@ -437,7 +262,6 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and speech model
         id: 't1',
         prompt: 'Screen problem',
         source: 'screen' as const,
-        skillId: 'dsa',
         content: 'Use two pointers.\n\n```python\ndef two_sum(nums, target):\n    return [0, 1]\n```',
         streaming: false,
         createdAt: Date.now() - 1000,
@@ -446,7 +270,6 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and speech model
         id: 't2',
         prompt: 'Capturing selected region and analyzing...',
         source: 'snip' as const,
-        skillId: 'dsa',
         content: '',
         streaming: true,
         createdAt: Date.now(),
@@ -474,7 +297,6 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and speech model
         onToggleMic,
         onOpenUrl,
         onCopyText,
-        onAutoTypeText,
         onClearHistory,
         onClose: vi.fn(),
         onInputFocusChange: vi.fn(),
@@ -485,9 +307,8 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and speech model
     expect(target.textContent).toContain('Use two pointers.');
     expect(target.textContent).toContain('Snip');
     expect(target.textContent).toContain('Analyzing context & generating answer...');
-    expect(target.textContent).toContain('Code Sidebar');
-    expect(target.textContent).toContain('def two_sum');
-    expect(target.querySelector('.prose-hud')?.textContent).not.toContain('def two_sum');
+    expect(target.querySelector('.prose-hud')?.textContent).toContain('def two_sum');
+    expect(target.querySelector('aside')).toBeNull();
     expect(target.textContent).toContain('2/2 · Chat 2');
     expect(target.textContent).toContain('@TechyCSR');
     expect(target.textContent).toContain('@OpenCluely');
@@ -500,29 +321,9 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and speech model
     micBtn.click();
     expect(onToggleMic).toHaveBeenCalledTimes(1);
 
-    const sidebarCopyBtn = Array.from(target.querySelectorAll('aside button')).find((b) =>
-      b.textContent?.trim() === 'Copy'
-    ) as HTMLButtonElement;
-    sidebarCopyBtn.click();
+    const copyBtn = target.querySelector('button[data-action="copy-code"]') as HTMLButtonElement;
+    copyBtn.click();
     expect(onCopyText).toHaveBeenCalledWith('def two_sum(nums, target):\n    return [0, 1]');
-
-    const sidebarTypeBtn = Array.from(target.querySelectorAll('aside button')).find((b) =>
-      b.textContent?.trim() === 'Type'
-    ) as HTMLButtonElement;
-    sidebarTypeBtn.click();
-    expect(onAutoTypeText).toHaveBeenCalledWith('def two_sum(nums, target):\n    return [0, 1]');
-
-    const toggleCodeBtn = Array.from(target.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Code (1)')
-    ) as HTMLButtonElement;
-    toggleCodeBtn.click();
-    flushSync();
-    expect(target.querySelector('aside')).toBeNull();
-    expect(target.querySelector('.prose-hud')?.textContent).toContain('def two_sum');
-    toggleCodeBtn.click();
-    flushSync();
-    expect(target.querySelector('aside')).not.toBeNull();
-    expect(target.querySelector('.prose-hud')?.textContent).not.toContain('def two_sum');
 
     const newChatBtn = Array.from(target.querySelectorAll('button')).find((b) =>
       b.textContent?.includes('New Chat')
@@ -581,7 +382,6 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and speech model
           status: 'downloading',
           error: null,
         },
-        profile: { resumeSummary: '', targetRole: '', jobDescription: '' },
         githubStats: {
           stars: 1229,
           downloads: 10626,
@@ -601,7 +401,6 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and speech model
         onClearLogs: vi.fn(),
         onCopyText: vi.fn(),
         onOpenUrl,
-        onSaveProfile: vi.fn(),
         onResetDefaults,
         onRestartOnboarding,
         onClose: vi.fn(),
@@ -686,53 +485,11 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and speech model
     target.remove();
   });
 
-  it('closes first DropdownMenu when clicking sibling menu and prevents Escape from closing Settings', () => {
+  it('closes an open menu on Escape without closing Settings', () => {
     const target = document.createElement('div');
     document.body.appendChild(target);
 
     const onClose = vi.fn();
-    const pillInstance = mount(CommandPill, {
-      target,
-      props: {
-        settings: structuredClone(defaultSettings),
-        stealth: {
-          captureExcluded: true,
-          nonActivating: true,
-          layeredStripped: true,
-          summary: 'ok',
-        },
-        listening: false,
-        answerOpen: false,
-        onSnap: vi.fn(),
-        onSnip: vi.fn(),
-        onToggleMic: vi.fn(),
-        onCycleAudioMode: vi.fn(),
-        onSelectSkill: vi.fn(),
-        onSelectLanguage: vi.fn(),
-        onToggleAnswer: vi.fn(),
-        onToggleClickThrough: vi.fn(),
-        onOpenSettings: vi.fn(),
-        onHideAll: vi.fn(),
-        onPopoverStateChange: vi.fn(),
-      },
-    });
-    flushSync();
-
-    const skillBtn = Array.from(target.querySelectorAll('button')).find((b) => b.textContent?.includes('DSA')) as HTMLButtonElement;
-    const langBtn = Array.from(target.querySelectorAll('button')).find((b) => b.textContent?.includes('C++')) as HTMLButtonElement;
-    skillBtn.click();
-    flushSync();
-    expect(target.querySelectorAll('[role="listbox"]')).toHaveLength(1);
-
-    // Clicking sibling Language button must dismiss Skill dropdown first (pointerdown reaches document).
-    langBtn.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
-    langBtn.click();
-    flushSync();
-    expect(target.querySelectorAll('[role="listbox"]')).toHaveLength(1);
-
-    unmount(pillInstance);
-    target.innerHTML = '';
-
     const settingsInstance = mount(SettingsDrawer, {
       target,
       props: {
@@ -746,11 +503,9 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and speech model
         apiKeysConfigured: {},
         asrModels: [],
         downloadProgress: null,
-        profile: { resumeSummary: '', targetRole: '', jobDescription: '' },
         onSave: vi.fn(),
         onSaveKey: vi.fn(),
         onDownloadAsr: vi.fn(),
-        onSaveProfile: vi.fn(),
         onClose,
         onQuit: vi.fn(),
       },
@@ -805,13 +560,10 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and speech model
         onSnip: vi.fn(),
         onToggleMic,
         onCycleAudioMode: vi.fn(),
-        onSelectSkill: vi.fn(),
-        onSelectLanguage: vi.fn(),
         onToggleAnswer: vi.fn(),
         onToggleClickThrough: vi.fn(),
         onOpenSettings,
         onHideAll: vi.fn(),
-        onPopoverStateChange: vi.fn(),
         onDismissFeedback,
       },
     });
@@ -836,236 +588,6 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and speech model
     expect(onOpenSettings).toHaveBeenCalledTimes(1);
 
     unmount(instance);
-    target.remove();
-  });
-
-  it('shows live auto-type countdown in AnswerDeck and customizable delay slider in SettingsDrawer', () => {
-    const target = document.createElement('div');
-    document.body.appendChild(target);
-
-    const onResumeAutoType = vi.fn();
-    const onStopAutoType = vi.fn();
-    const deck = mount(AnswerDeck, {
-      target,
-      props: {
-        settings: structuredClone(defaultSettings),
-        entries: [],
-        activeIndex: 0,
-        liveTranscript: null,
-        typerStatus: { state: 'countdown', typedChars: 0, totalChars: 42, remainingSecs: 5 },
-        onChangeIndex: vi.fn(),
-        onSubmitFollowUp: vi.fn(),
-        onSolveTranscript: vi.fn(),
-        onCopyText: vi.fn(),
-        onAutoTypeText: vi.fn(),
-        onResumeAutoType,
-        onStopAutoType,
-        onClearHistory: vi.fn(),
-        onClose: vi.fn(),
-        onInputFocusChange: vi.fn(),
-      },
-    });
-    flushSync();
-
-    expect(target.textContent).toContain('Starting in 5s');
-    const skipBtn = target.querySelector('button[title="Start typing immediately"]') as HTMLButtonElement;
-    skipBtn.click();
-    expect(onResumeAutoType).toHaveBeenCalledTimes(1);
-
-    const stopBtn = target.querySelector('button[title="End auto-typing (Esc)"]') as HTMLButtonElement;
-    stopBtn.click();
-    expect(onStopAutoType).toHaveBeenCalledTimes(1);
-
-    unmount(deck);
-    target.innerHTML = '';
-
-    const onSave = vi.fn();
-    const settingsUi = mount(SettingsDrawer, {
-      target,
-      props: {
-        settings: structuredClone(defaultSettings),
-        stealth: {
-          captureExcluded: true,
-          nonActivating: true,
-          layeredStripped: true,
-          summary: 'ok',
-        },
-        apiKeysConfigured: {},
-        asrModels: [],
-        downloadProgress: null,
-        profile: { resumeSummary: '', targetRole: '', jobDescription: '' },
-        onSave,
-        onSaveKey: vi.fn(),
-        onDownloadAsr: vi.fn(),
-        onSaveProfile: vi.fn(),
-        onClose: vi.fn(),
-        onQuit: vi.fn(),
-      },
-    });
-    flushSync();
-
-    const skillsTab = Array.from(target.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Skills & Profile')
-    ) as HTMLButtonElement;
-    skillsTab.click();
-    flushSync();
-
-    expect(target.textContent).toContain('Auto-Type Countdown (5s)');
-
-    unmount(settingsUi);
-    target.remove();
-  });
-
-  it('shows Experimental badges in Skills & Profile and toggles Tap-to-Type snippet checkbox', () => {
-    const target = document.createElement('div');
-    document.body.appendChild(target);
-
-    const settingsUi = mount(SettingsDrawer, {
-      target,
-      props: {
-        settings: structuredClone(defaultSettings),
-        stealth: {
-          captureExcluded: true,
-          nonActivating: true,
-          layeredStripped: true,
-          summary: 'ok',
-        },
-        apiKeysConfigured: {},
-        asrModels: [],
-        downloadProgress: null,
-        profile: { resumeSummary: '', targetRole: '', jobDescription: '' },
-        onSave: vi.fn(),
-        onSaveKey: vi.fn(),
-        onDownloadAsr: vi.fn(),
-        onSaveProfile: vi.fn(),
-        onClose: vi.fn(),
-        onQuit: vi.fn(),
-      },
-    });
-    flushSync();
-
-    const skillsTab = Array.from(target.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Skills & Profile')
-    ) as HTMLButtonElement;
-    skillsTab.click();
-    flushSync();
-
-    expect(target.textContent).toContain('Auto-Watch Screen Changes');
-    expect(target.textContent).toContain('Tap-to-Type Mode');
-    const expBadges = Array.from(target.querySelectorAll('span')).filter(
-      (el) => el.textContent?.trim() === 'Experimental'
-    );
-    expect(expBadges.length).toBeGreaterThanOrEqual(2);
-
-    unmount(settingsUi);
-    target.innerHTML = '';
-
-    const snippetCode = 'def solve():\n    return 42';
-    const entries = [
-      {
-        id: '1',
-        prompt: 'solve',
-        source: 'screen' as const,
-        skillId: 'dsa' as const,
-        content: `\`\`\`python\n${snippetCode}\n\`\`\``,
-        streaming: false,
-        createdAt: Date.now(),
-      },
-    ];
-
-    const hiddenDeck = mount(AnswerDeck, {
-      target,
-      props: {
-        settings: { ...structuredClone(defaultSettings), typerTapEnabled: false },
-        entries,
-        activeIndex: 0,
-        liveTranscript: null,
-        typerStatus: { state: 'idle', typedChars: 0, totalChars: 0 },
-        onChangeIndex: vi.fn(),
-        onSubmitFollowUp: vi.fn(),
-        onSolveTranscript: vi.fn(),
-        onCopyText: vi.fn(),
-        onAutoTypeText: vi.fn(),
-        onStartTapType: vi.fn(),
-        onStopAutoType: vi.fn(),
-        onClearHistory: vi.fn(),
-        onClose: vi.fn(),
-        onInputFocusChange: vi.fn(),
-      },
-    });
-    flushSync();
-    expect(target.querySelector('label[title*="Tap-to-Type"]')).toBeNull();
-    unmount(hiddenDeck);
-    target.innerHTML = '';
-
-    const onStartTapType = vi.fn();
-    const onStopAutoType = vi.fn();
-    const enabledDeck = mount(AnswerDeck, {
-      target,
-      props: {
-        settings: { ...structuredClone(defaultSettings), typerTapEnabled: true },
-        entries,
-        activeIndex: 0,
-        liveTranscript: null,
-        typerStatus: { state: 'idle', typedChars: 0, totalChars: 0 },
-        onChangeIndex: vi.fn(),
-        onSubmitFollowUp: vi.fn(),
-        onSolveTranscript: vi.fn(),
-        onCopyText: vi.fn(),
-        onAutoTypeText: vi.fn(),
-        onStartTapType,
-        onStopAutoType,
-        onClearHistory: vi.fn(),
-        onClose: vi.fn(),
-        onInputFocusChange: vi.fn(),
-      },
-    });
-    flushSync();
-
-    const tapCheckbox = target.querySelector(
-      'label[title*="Tap-to-Type"] input[type="checkbox"]'
-    ) as HTMLInputElement;
-    expect(tapCheckbox).not.toBeNull();
-    expect(tapCheckbox.checked).toBe(false);
-    tapCheckbox.click();
-    flushSync();
-    expect(onStartTapType).toHaveBeenCalledWith(snippetCode);
-
-    unmount(enabledDeck);
-    target.innerHTML = '';
-
-    const activeTapDeck = mount(AnswerDeck, {
-      target,
-      props: {
-        settings: { ...structuredClone(defaultSettings), typerTapEnabled: true },
-        entries,
-        activeIndex: 0,
-        liveTranscript: null,
-        typerStatus: { state: 'tap', typedChars: 3, totalChars: 20 },
-        onChangeIndex: vi.fn(),
-        onSubmitFollowUp: vi.fn(),
-        onSolveTranscript: vi.fn(),
-        onCopyText: vi.fn(),
-        onAutoTypeText: vi.fn(),
-        onStartTapType,
-        onStopAutoType,
-        onClearHistory: vi.fn(),
-        onClose: vi.fn(),
-        onInputFocusChange: vi.fn(),
-      },
-    });
-    flushSync();
-
-    expect(target.textContent).toContain('Tap 3/20');
-    const activeCheckbox = target.querySelector(
-      'label[title*="Tap-to-Type"] input[type="checkbox"]'
-    ) as HTMLInputElement;
-    expect(activeCheckbox.checked).toBe(true);
-    activeCheckbox.click();
-    flushSync();
-    expect(onStopAutoType).toHaveBeenCalledTimes(1);
-
-    unmount(activeTapDeck);
     target.remove();
   });
 
@@ -1100,14 +622,11 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and speech model
         onSnip: vi.fn(),
         onToggleMic: vi.fn(),
         onCycleAudioMode: vi.fn(),
-        onSelectSkill: vi.fn(),
-        onSelectLanguage: vi.fn(),
         onToggleAnswer: vi.fn(),
         onToggleClickThrough: vi.fn(),
         onOpenSettings: vi.fn(),
         onOpenUpdateSettings,
         onHideAll: vi.fn(),
-        onPopoverStateChange: vi.fn(),
       },
     });
     flushSync();
@@ -1138,7 +657,6 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and speech model
         apiKeysConfigured: {},
         asrModels: [],
         downloadProgress: null,
-        profile: { resumeSummary: '', targetRole: '', jobDescription: '' },
         updateState: {
           currentVersion: '2.0.3',
           status: 'available',
@@ -1153,7 +671,6 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and speech model
         onSave: vi.fn(),
         onSaveKey: vi.fn(),
         onDownloadAsr: vi.fn(),
-        onSaveProfile: vi.fn(),
         onCheckForUpdate,
         onInstallUpdate,
         onCancelUpdate,
@@ -1196,7 +713,6 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and speech model
         apiKeysConfigured: {},
         asrModels: [],
         downloadProgress: null,
-        profile: { resumeSummary: '', targetRole: '', jobDescription: '' },
         updateState: {
           currentVersion: '2.0.3',
           status: 'downloading',
@@ -1210,7 +726,6 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and speech model
         onSave: vi.fn(),
         onSaveKey: vi.fn(),
         onDownloadAsr: vi.fn(),
-        onSaveProfile: vi.fn(),
         onCheckForUpdate,
         onInstallUpdate,
         onCancelUpdate,
@@ -1244,7 +759,6 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and speech model
         apiKeysConfigured: {},
         asrModels: [],
         downloadProgress: null,
-        profile: { resumeSummary: '', targetRole: '', jobDescription: '' },
         updateState: {
           currentVersion: '2.0.3',
           status: 'idle',
@@ -1256,7 +770,6 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and speech model
         onSave: vi.fn(),
         onSaveKey: vi.fn(),
         onDownloadAsr: vi.fn(),
-        onSaveProfile: vi.fn(),
         onCheckForUpdate,
         onInstallUpdate,
         onCancelUpdate,
@@ -1292,7 +805,6 @@ describe('AnswerDeck cut answers', () => {
             id: 'cut-1',
             prompt: 'Design a rate limiter',
             source: 'chat',
-            skillId: 'general',
             content: 'Use a token bucket per client key.',
             streaming: false,
             error: 'SSE stream error: connection reset',
@@ -1302,7 +814,6 @@ describe('AnswerDeck cut answers', () => {
             id: 'failed-2',
             prompt: 'Explain sharding',
             source: 'chat',
-            skillId: 'general',
             content: '',
             streaming: false,
             error: 'All AI routes failed: gemini: HTTP 429',
@@ -1315,7 +826,6 @@ describe('AnswerDeck cut answers', () => {
         onSubmitFollowUp: vi.fn(),
         onSolveTranscript: vi.fn(),
         onCopyText: vi.fn(),
-        onAutoTypeText: vi.fn(),
         onClearHistory: vi.fn(),
         onClose: vi.fn(),
         onInputFocusChange: vi.fn(),

@@ -22,7 +22,6 @@ pub struct StoredAnswerEntry {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub model_prompt: String,
     pub source: String,
-    pub skill_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -143,7 +142,6 @@ impl ChatStore {
                 existing.prompt = entry.prompt;
                 existing.model_prompt = entry.model_prompt;
                 existing.source = entry.source;
-                existing.skill_id = entry.skill_id;
                 existing.ocr_elapsed_ms = entry.ocr_elapsed_ms.or(existing.ocr_elapsed_ms);
                 existing.streaming = true;
                 existing.error = None;
@@ -354,7 +352,6 @@ mod tests {
                 prompt: "Two Sum in C++".into(),
                 model_prompt: String::new(),
                 source: "screen".into(),
-                skill_id: "dsa".into(),
                 provider: Some("gemini".into()),
                 model: Some("gemini-2.5-flash".into()),
                 latency_ms: Some(410),
@@ -379,7 +376,6 @@ mod tests {
                 prompt: "Capturing screen and analyzing...".into(),
                 model_prompt: String::new(),
                 source: "snip".into(),
-                skill_id: "general".into(),
                 provider: None,
                 model: None,
                 latency_ms: None,
@@ -398,7 +394,6 @@ mod tests {
                 prompt: "Explain React hydration".into(),
                 model_prompt: String::new(),
                 source: "snip".into(),
-                skill_id: "general".into(),
                 provider: None,
                 model: None,
                 latency_ms: None,
@@ -440,7 +435,6 @@ mod tests {
             prompt: prompt.into(),
             model_prompt: model_prompt.into(),
             source: "screen".into(),
-            skill_id: "dsa".into(),
             provider: None,
             model: None,
             latency_ms: None,

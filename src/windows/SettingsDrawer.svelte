@@ -7,8 +7,8 @@
     Download,
     Eye,
     Info,
-    Keyboard,
     Mic,
+    Monitor,
     Pause,
     Play,
     Power,
@@ -26,15 +26,10 @@
   import { clonePlain } from '../lib/clone';
   import { handleDragRegionMouseDown } from '../lib/drag';
   import { getGlobalShortcutsForOs, getOsLabels, type MacosPermissionsStatus } from '../lib/platform';
-  import {
-    BUILTIN_SKILLS,
-    CODING_LANGUAGES,
-    PROVIDER_PRESETS,
-  } from '../lib/catalog';
+  import { PROVIDER_PRESETS } from '../lib/catalog';
   import type {
     AppSettings,
     AppUpdateState,
-    CandidateProfile,
     GitHubRepoStats,
     KbStatus,
     LlmProviderId,
@@ -54,7 +49,6 @@
     apiKeysConfigured: Record<string, boolean>;
     asrModels: AsrModelSpec[];
     downloadProgress: ModelDownloadProgress | null;
-    profile: CandidateProfile;
     githubStats?: GitHubRepoStats | null;
     updateState?: AppUpdateState | null;
     requestedTab?: { tab: 'about'; tick: number } | null;
@@ -84,7 +78,6 @@
     onOpenUrl?: (url: string) => void;
     /** Sends one short prompt through a route; throws with the reason on failure. */
     onTestRoute?: (route: ProviderRoute, key?: string) => Promise<RouteTestReport>;
-    onSaveProfile: (profile: CandidateProfile) => void;
     onResetDefaults?: () => void;
     onRestartOnboarding?: () => void;
     onClose: () => void;
@@ -99,7 +92,6 @@
     apiKeysConfigured,
     asrModels,
     downloadProgress,
-    profile,
     githubStats = null,
     updateState = null,
     requestedTab = null,
@@ -126,14 +118,13 @@
     onCopyText,
     onOpenUrl,
     onTestRoute,
-    onSaveProfile,
     onResetDefaults,
     onRestartOnboarding,
     onClose,
     onQuit,
   }: Props = $props();
 
-  let activeTab = $state<'models' | 'voice' | 'skills' | 'stealth' | 'logs' | 'about'>('models');
+  let activeTab = $state<'models' | 'voice' | 'screen' | 'stealth' | 'logs' | 'about'>('models');
   const osLabels = $derived(getOsLabels(platformOs));
   const osShortcuts = $derived(getGlobalShortcutsForOs(platformOs));
   let logFilter = $state<'ALL' | 'ERROR' | 'WARN' | 'INFO'>('ALL');
@@ -152,16 +143,12 @@
   function toggleInfo(key: string) {
     openInfoKey = openInfoKey === key ? null : key;
   }
-  let profileDraft = $state<CandidateProfile>(untrack(() => clonePlain(profile)));
-  let profileStatus = $state<string | null>(null);
-  let profileStatusTimer: ReturnType<typeof setTimeout> | null = null;
   let keyInputs = $state<Record<string, string>>({});
   let keyStatus = $state<string | null>(null);
   let keyStatusError = $state(false);
   let verifyingProvider = $state<string | null>(null);
   let routeTests = $state<Record<string, { ok: boolean; text: string }>>({});
   let lastSettingsJson = '';
-  let lastProfileJson = '';
   let lastTabTick = 0;
 
   $effect(() => {
@@ -193,14 +180,6 @@
       const cloned = clonePlain(settings);
       cloned.routes = normalizeRoutes(cloned.routes);
       draft = cloned;
-    }
-  });
-
-  $effect(() => {
-    const incomingProfile = JSON.stringify(profile);
-    if (incomingProfile !== lastProfileJson) {
-      lastProfileJson = incomingProfile;
-      profileDraft = clonePlain(profile);
     }
   });
 
@@ -463,11 +442,7 @@
       </div>
     {/if}
 
-    {#if fileDragActive}
-      <div class="px-4 py-1.5 bg-emerald-500/15 border-b border-emerald-400/30 text-[11px] font-medium text-emerald-200 shrink-0">
-        Drop .txt / .md resume file to import into Candidate Profile
-      </div>
-    {:else if dropFeedback}
+    {#if dropFeedback}
       <div class="px-4 py-1.5 bg-emerald-500/10 border-b border-emerald-400/20 text-[11px] text-emerald-200 shrink-0">
         {dropFeedback}
       </div>
@@ -478,7 +453,7 @@
       {#each [
         { id: 'models', label: 'AI Models', icon: Cpu },
         { id: 'voice', label: 'Audio & Speech', icon: Mic },
-        { id: 'skills', label: 'Skills & Profile', icon: Keyboard },
+        { id: 'screen', label: 'Screen', icon: Monitor },
         { id: 'stealth', label: 'Stealth & Keys', icon: ShieldCheck },
         { id: 'logs', label: 'Guide & Logs', icon: BookOpen },
         { id: 'about', label: 'About', icon: Sparkles },
@@ -747,7 +722,7 @@
             </div>
             {#if openInfoKey === 'audioSource'}
               <p class="text-[10px] text-emerald-200/90 bg-emerald-500/10 rounded-lg px-2.5 py-1.5">
-                Pick "Both" for live calls/interviews, "Computer Speaker Only" to capture video/meeting audio, or "Microphone Only" for voice chat.
+                Pick "Both" for live calls, "Computer Speaker Only" to capture video/meeting audio, or "Microphone Only" for voice chat.
               </p>
             {/if}
           </div>
@@ -1101,64 +1076,8 @@
             {/if}
           </div>
         </div>
-      {:else if activeTab === 'skills'}
+      {:else if activeTab === 'screen'}
         <div class="space-y-3 rounded-xl border border-white/10 bg-white/[0.03] p-3.5">
-          <div class="flex items-center justify-between">
-            <div>
-              <div class="flex items-center gap-1.5 font-medium">
-                <span>Default Answer Style</span>
-                <button type="button" onclick={() => toggleInfo('defaultSkill')} class="text-slate-400 hover:text-emerald-300 cursor-pointer" title="What does this do?">
-                  <Info class="w-3.5 h-3.5" />
-                </button>
-              </div>
-              <div class="text-[11px] text-slate-400">Tailors how OpenCluely formats solutions</div>
-            </div>
-            <DropdownMenu
-              compact={false}
-              align="right"
-              value={draft.activeSkill}
-              options={BUILTIN_SKILLS.map((s) => ({ id: s.id, label: s.name }))}
-              onSelect={(id) => {
-                const next = clonePlain(draft);
-                next.activeSkill = id;
-                commit(next);
-              }}
-            />
-          </div>
-          {#if openInfoKey === 'defaultSkill'}
-            <p class="text-[10px] text-emerald-200/90 bg-emerald-500/10 rounded-lg px-2.5 py-1.5">
-              Sets the default answering style (Coding, System Design, Behavioral, Quiz, etc.). General questions always still work.
-            </p>
-          {/if}
-
-          <div class="flex items-center justify-between">
-            <div>
-              <div class="flex items-center gap-1.5 font-medium">
-                <span>Preferred Coding Language</span>
-                <button type="button" onclick={() => toggleInfo('codingLang')} class="text-slate-400 hover:text-emerald-300 cursor-pointer" title="What does this do?">
-                  <Info class="w-3.5 h-3.5" />
-                </button>
-              </div>
-              <div class="text-[11px] text-slate-400">{CODING_LANGUAGES.length} languages supported</div>
-            </div>
-            <DropdownMenu
-              compact={false}
-              align="right"
-              value={draft.codingLanguage}
-              options={CODING_LANGUAGES.map((l) => ({ id: l.id, label: l.label }))}
-              onSelect={(id) => {
-                const next = clonePlain(draft);
-                next.codingLanguage = id;
-                commit(next);
-              }}
-            />
-          </div>
-          {#if openInfoKey === 'codingLang'}
-            <p class="text-[10px] text-emerald-200/90 bg-emerald-500/10 rounded-lg px-2.5 py-1.5">
-              Used when writing code solutions unless the question specifically asks for another language.
-            </p>
-          {/if}
-
           <div class="space-y-1.5 pt-1">
             <div class="flex items-center justify-between">
               <div class="flex items-center gap-1.5">
@@ -1202,7 +1121,7 @@
                     <Info class="w-3.5 h-3.5" />
                   </button>
                 </div>
-                <div class="text-[11px] text-slate-400">Polls screen pixel hashes and auto-solves on visible changes (use Snap/Snip for exact control)</div>
+                <div class="text-[11px] text-slate-400">Polls screen pixel hashes and asks AI when the screen changes (use Snap/Snip for exact control)</div>
               </div>
               <input
                 type="checkbox"
@@ -1220,185 +1139,6 @@
                 How it works: every 2.5s it captures your full desktop, computes a fast sampled pixel hash, and triggers OCR/AI whenever pixels differ from the last frame. Can fire when switching tabs or flickering, so manual Snap ({osLabels.snapKey}) or Snip ({osLabels.snipKey}) stays exact.
               </p>
             {/if}
-          </div>
-
-          <div class="space-y-1.5 pt-1">
-            <div class="flex items-center justify-between gap-4">
-              <div>
-                <div class="flex items-center gap-1.5 font-medium">
-                  <span>Auto-Type Speed ({draft.typerWpm} WPM)</span>
-                  <button type="button" onclick={() => toggleInfo('typerWpm')} class="text-slate-400 hover:text-emerald-300 cursor-pointer" title="What does this do?">
-                    <Info class="w-3.5 h-3.5" />
-                  </button>
-                </div>
-                <div class="text-[11px] text-slate-400">How fast Play/Pause types code into your editor</div>
-              </div>
-              <input
-                type="range"
-                min="40"
-                max="180"
-                step="4"
-                value={draft.typerWpm}
-                oninput={(e) => {
-                  const next = clonePlain(draft);
-                  next.typerWpm = Number(e.currentTarget.value);
-                  commit(next);
-                }}
-                class="w-36 accent-emerald-400"
-              />
-            </div>
-            {#if openInfoKey === 'typerWpm'}
-              <p class="text-[10px] text-emerald-200/90 bg-emerald-500/10 rounded-lg px-2.5 py-1.5">
-                Controls typing speed when you click the Keyboard/Type button. Slower speeds look more natural in live editors.
-              </p>
-            {/if}
-          </div>
-
-          <div class="space-y-1.5 pt-1">
-            <div class="flex items-center justify-between gap-4">
-              <div>
-                <div class="flex items-center gap-1.5 font-medium">
-                  <span>Auto-Type Countdown ({draft.typerDelaySecs === 0 ? 'Instant' : `${draft.typerDelaySecs}s`})</span>
-                  <button type="button" onclick={() => toggleInfo('typerDelay')} class="text-slate-400 hover:text-emerald-300 cursor-pointer" title="What does this do?">
-                    <Info class="w-3.5 h-3.5" />
-                  </button>
-                </div>
-                <div class="text-[11px] text-slate-400">Live countdown before typing starts so you can click your editor</div>
-              </div>
-              <input
-                type="range"
-                min="0"
-                max="15"
-                step="1"
-                value={draft.typerDelaySecs}
-                oninput={(e) => {
-                  const next = clonePlain(draft);
-                  next.typerDelaySecs = Number(e.currentTarget.value);
-                  commit(next);
-                }}
-                class="w-36 accent-emerald-400"
-              />
-            </div>
-            {#if openInfoKey === 'typerDelay'}
-              <p class="text-[10px] text-emerald-200/90 bg-emerald-500/10 rounded-lg px-2.5 py-1.5">
-                Shows a live countdown in the Answer Deck after clicking Type (default 5 seconds). Set to 0s to begin typing immediately.
-              </p>
-            {/if}
-          </div>
-
-          <div class="space-y-1.5 pt-1">
-            <div class="flex items-center justify-between">
-              <div>
-                <div class="flex items-center gap-1.5 font-medium">
-                  <span>Match Code Editor Auto-Indent</span>
-                  <button type="button" onclick={() => toggleInfo('trimIndent')} class="text-slate-400 hover:text-emerald-300 cursor-pointer" title="What does this do?">
-                    <Info class="w-3.5 h-3.5" />
-                  </button>
-                </div>
-                <div class="text-[11px] text-slate-400">Prevents double spaces when auto-typing into IDEs</div>
-              </div>
-              <input
-                type="checkbox"
-                checked={draft.typerTrimIndent}
-                onchange={(e) => {
-                  const next = clonePlain(draft);
-                  next.typerTrimIndent = e.currentTarget.checked;
-                  commit(next);
-                }}
-                class="accent-emerald-400 cursor-pointer"
-              />
-            </div>
-            {#if openInfoKey === 'trimIndent'}
-              <p class="text-[10px] text-emerald-200/90 bg-emerald-500/10 rounded-lg px-2.5 py-1.5">
-                VS Code, LeetCode, and online editors auto-indent after Enter. When ON, OpenCluely clears the editor's guessed indent on each newline and types the snippet's exact spaces so Python dedents and brace languages stay aligned.
-              </p>
-            {/if}
-          </div>
-
-          <div class="space-y-1.5 pt-1">
-            <div class="flex items-center justify-between">
-              <div>
-                <div class="flex items-center gap-1.5 font-medium">
-                  <span>Tap-to-Type Mode</span>
-                  <span class="rounded bg-amber-500/20 border border-amber-400/30 px-1.5 py-0.5 text-[9px] font-mono uppercase tracking-wider text-amber-200">
-                    Experimental
-                  </span>
-                  <button type="button" onclick={() => toggleInfo('tapType')} class="text-slate-400 hover:text-emerald-300 cursor-pointer" title="How Tap-to-Type actually works">
-                    <Info class="w-3.5 h-3.5" />
-                  </button>
-                </div>
-                <div class="text-[11px] text-slate-400">Adds a Tap checkbox to code snippets so any key you type outputs the next snippet character</div>
-              </div>
-              <input
-                type="checkbox"
-                checked={draft.typerTapEnabled}
-                onchange={(e) => {
-                  const next = clonePlain(draft);
-                  next.typerTapEnabled = e.currentTarget.checked;
-                  commit(next);
-                }}
-                class="accent-emerald-400 cursor-pointer"
-              />
-            </div>
-            {#if openInfoKey === 'tapType'}
-              <p class="text-[10px] text-emerald-200/90 bg-emerald-500/10 rounded-lg px-2.5 py-1.5">
-                How it works: when enabled and ticked on a snippet in the Code Sidebar, OpenCluely installs a temporary {osLabels.isMac ? 'CGEventTap keyboard hook' : 'low-level keyboard hook'} that intercepts printable keys (ignoring system modifier chords) and types one character of the selected snippet per tap, matching your exact hand pace and pausing whenever you stop. Press Esc or untick the snippet box to stop anytime.
-              </p>
-            {/if}
-          </div>
-
-          <div class="pt-3 border-t border-white/10 space-y-2">
-            <div class="flex items-center gap-1.5 font-medium">
-              <span>Your Resume & Role Context (Optional)</span>
-              <button type="button" onclick={() => toggleInfo('profile')} class="text-slate-400 hover:text-emerald-300 cursor-pointer" title="What does this do?">
-                <Info class="w-3.5 h-3.5" />
-              </button>
-            </div>
-            {#if openInfoKey === 'profile'}
-              <p class="text-[10px] text-emerald-200/90 bg-emerald-500/10 rounded-lg px-2.5 py-1.5">
-                Saved only on your PC so AI can tailor interview/meeting replies to your background. You can also drop a .txt/.md resume file here.
-              </p>
-            {/if}
-            <input
-              type="text"
-              aria-label="Target Role"
-              bind:value={profileDraft.targetRole}
-              placeholder="Target Role (e.g. Senior Systems Engineer)"
-              class="w-full rounded-lg border border-white/10 bg-black/35 px-2.5 py-1.5 text-[11px] text-slate-100 outline-none focus:border-emerald-400/50"
-            />
-            <textarea
-              rows="3"
-              aria-label="Resume Summary"
-              bind:value={profileDraft.resumeSummary}
-              placeholder="Paste key resume highlights / projects (stored strictly locally)..."
-              class="w-full rounded-lg border border-white/10 bg-black/35 px-2.5 py-1.5 text-[11px] text-slate-100 outline-none focus:border-emerald-400/50 resize-none"
-            ></textarea>
-            <textarea
-              rows="3"
-              aria-label="Job Description"
-              bind:value={profileDraft.jobDescription}
-              placeholder="Paste target job description / requirements (stored strictly locally)..."
-              class="w-full rounded-lg border border-white/10 bg-black/35 px-2.5 py-1.5 text-[11px] text-slate-100 outline-none focus:border-emerald-400/50 resize-none"
-            ></textarea>
-            <div class="flex items-center gap-3">
-              <button
-                type="button"
-                onclick={() => {
-                  onSaveProfile(clonePlain(profileDraft));
-                  profileStatus = 'Saved profile locally';
-                  if (profileStatusTimer) clearTimeout(profileStatusTimer);
-                  profileStatusTimer = setTimeout(() => {
-                    profileStatus = null;
-                  }, 3000);
-                }}
-                class="rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 px-3 py-1 text-[11px] font-medium text-emerald-200 cursor-pointer"
-              >
-                Save Local Profile
-              </button>
-              {#if profileStatus}
-                <span class="text-[11px] text-emerald-300">{profileStatus}</span>
-              {/if}
-            </div>
           </div>
         </div>
       {:else if activeTab === 'stealth'}
@@ -1573,11 +1313,10 @@
             </div>
             <ol class="list-decimal list-inside space-y-1 text-[11px] text-slate-300 leading-relaxed">
               <li><strong class="text-white">Set an AI Key</strong> in <em>AI Models</em> (Gemini <span class="font-mono">AIza...</span>, Groq <span class="font-mono">gsk_...</span>, OpenRouter, or offline Ollama) and click <strong class="text-white">Test</strong>.</li>
-              <li><strong class="text-white">Pick Answer Style & Language</strong> directly on the floating toolbar; drag empty spaces on the toolbar to move it anywhere.</li>
-              <li><strong class="text-white">Whole Screen (<kbd class="font-mono">{osLabels.snapKey}</kbd>)</strong> or <strong class="text-white">Select Area (<kbd class="font-mono">{osLabels.snipKey}</kbd>)</strong>: opens Answer Box with loading indicator and puts clean comment-free code in the right Code Sidebar.</li>
+              <li><strong class="text-white">Pick your knowledge base folder</strong> in <em>Audio & Speech</em>. Reply cards are written from it.</li>
+              <li><strong class="text-white">Whole Screen (<kbd class="font-mono">{osLabels.snapKey}</kbd>)</strong> or <strong class="text-white">Select Area (<kbd class="font-mono">{osLabels.snipKey}</kbd>)</strong>: sends what is on screen to AI and shows the answer in the Answer Box.</li>
               <li><strong class="text-white">Live Voice & Mic Chat (<kbd class="font-mono">{osLabels.micKey}</kbd> or Mic icon in Chat)</strong>: opens Answer Box with live captions & voice dictation in the same session.</li>
               <li><strong class="text-white">One Connected Session</strong>: screen, snips, voice, dropped files, and follow-ups stay in the selected chat until deleted; switch chats with <strong class="text-white">&lt; &gt;</strong>.</li>
-              <li><strong class="text-white">Auto-Type Controls</strong>: click <strong class="text-white">Type</strong> in the Code Sidebar and control it with <strong class="text-white">Play / Pause / End</strong> (or <kbd class="font-mono">Esc</kbd>).</li>
             </ol>
           </div>
 
@@ -1723,7 +1462,7 @@
                 <span class="font-medium text-white">Invisible Overlay:</span> Hidden from Zoom, Meet, Teams, Discord & OBS without stealing window focus.
               </div>
               <div class="rounded-lg border border-white/10 bg-black/25 px-3 py-2">
-                <span class="font-medium text-white">Offline Voice & Screen:</span> Local Whisper audio + fast {osLabels.ocrEngineName} + Code Sidebar & Play/Pause typing.
+                <span class="font-medium text-white">Offline Voice & Screen:</span> Local Whisper audio + fast {osLabels.ocrEngineName}.
               </div>
             </div>
           </div>
@@ -1872,18 +1611,8 @@
                   >
                     Microphone: <span class={macosPermissions.microphone === 'granted' ? 'text-emerald-300' : 'text-amber-300'}>{macosPermissions.microphone === 'granted' ? 'Granted' : macosPermissions.microphone}</span>
                   </button>
-                  <button
-                    type="button"
-                    onclick={() => onRequestMacosPermission?.('accessibility')}
-                    class="rounded-lg border border-white/10 bg-black/30 px-2.5 py-1 hover:border-cyan-400/40 cursor-pointer"
-                  >
-                    Accessibility (Auto-Type): <span class={macosPermissions.accessibility ? 'text-emerald-300' : 'text-amber-300'}>{macosPermissions.accessibility ? 'Granted' : 'Enable'}</span>
-                  </button>
                 </div>
               {/if}
-              <p>
-                <strong class="text-slate-200">Accessibility Fallback:</strong> If Accessibility is not enabled for Auto-Type, OpenCluely copies your snippet automatically so you can press <kbd class="font-mono text-slate-200">Cmd+V</kbd>.
-              </p>
               <p>
                 <strong class="text-slate-200">Gatekeeper on Direct Builds:</strong> If an unsigned <code class="font-mono">.dmg</code> build shows a Gatekeeper warning, right-click Open or run <code class="font-mono text-slate-200">xattr -cr /Applications/OpenCluely.app</code>.
               </p>
@@ -1892,9 +1621,6 @@
             <!-- Windows Compatibility Notes -->
             <div class="rounded-xl border border-white/10 bg-white/[0.03] p-3.5 space-y-1.5 text-[11px] text-slate-400">
               <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-300">Windows Notes</div>
-              <p>
-                <strong class="text-slate-200">Administrator Windows:</strong> Windows blocks standard apps from auto-typing into apps running as Administrator. If blocked, OpenCluely copies your snippet to clipboard automatically so you can press <kbd class="font-mono text-slate-200">Ctrl+V</kbd>.
-              </p>
               <p>
                 <strong class="text-slate-200">SmartScreen on Direct Downloads:</strong> Unsigned public builds show <em>More info → Run anyway</em> on first install until signed with an Authenticode certificate.
               </p>

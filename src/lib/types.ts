@@ -53,21 +53,6 @@ export interface PlatformInfo {
   stealth: StealthStatus;
 }
 
-export interface CodingLanguageMeta {
-  id: string;
-  label: string;
-  shortLabel: string;
-  shikiLang: string;
-}
-
-export interface SkillMeta {
-  id: string;
-  name: string;
-  shortLabel: string;
-  description: string;
-  requiresCodeLanguage?: boolean;
-}
-
 export interface ProviderRoute {
   provider: LlmProviderId;
   model: string;
@@ -85,7 +70,6 @@ export interface AnswerEntry {
   id: string;
   prompt: string;
   source: 'screen' | 'snip' | 'voice' | 'chat';
-  skillId: string;
   provider?: string;
   model?: string;
   latencyMs?: number;
@@ -206,12 +190,6 @@ export interface LogEntry {
   message: string;
 }
 
-export interface CandidateProfile {
-  resumeSummary: string;
-  targetRole: string;
-  jobDescription: string;
-}
-
 export interface CaptureRect {
   x: number;
   y: number;
@@ -224,15 +202,7 @@ export interface AnswerInitPayload {
   requestId: string;
   prompt: string;
   source: 'screen' | 'snip' | 'voice' | 'chat';
-  skillId: string;
   ocrElapsedMs?: number;
-}
-
-export interface TyperStatusPayload {
-  state: 'idle' | 'countdown' | 'typing' | 'paused' | 'tap' | 'done' | 'cancelled';
-  typedChars: number;
-  totalChars: number;
-  remainingSecs?: number | null;
 }
 
 export type AppUpdateStatus =
@@ -258,8 +228,6 @@ export interface AppUpdateState {
 }
 
 export interface AppSettings {
-  codingLanguage: string;
-  activeSkill: string;
   audioSourceMode: AudioSourceMode;
   sttEngine: SttEngineMode;
   /** Live API model for the Gemini Live voice engine. */
@@ -280,9 +248,5 @@ export interface AppSettings {
   stealth: StealthConfig;
   windowGapPx: number;
   routes: ProviderRoute[];
-  typerWpm: number;
-  typerTrimIndent: boolean;
-  typerDelaySecs: number;
-  typerTapEnabled: boolean;
   onboardingCompleted: boolean;
 }

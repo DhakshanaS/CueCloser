@@ -13,7 +13,6 @@
     AppSettings,
     AppUpdateState,
     AudioSourceMode,
-    CandidateProfile,
     CaptureRect,
     ChatSession,
     GitHubRepoStats,
@@ -23,7 +22,6 @@
     StealthStatus,
     StreamDelta,
     TranscriptLine,
-    TyperStatusPayload,
     AsrModelSpec,
   } from './lib/types';
   import CommandPill from './windows/CommandPill.svelte';
@@ -63,7 +61,6 @@
   let asrModels = $state<AsrModelSpec[]>([]);
   let downloadProgress = $state<ModelDownloadProgress | null>(null);
   let appLogs = $state<LogEntry[]>([]);
-  let profile = $state<CandidateProfile>({ resumeSummary: '', targetRole: '', jobDescription: '' });
   let listening = $state(false);
   let answerOpen = $state(false);
   let chatSessions = $state<ChatSession[]>([
@@ -90,13 +87,7 @@
   let reply = $state<ReplyState>(EMPTY_REPLY);
   let fileDragActive = $state(false);
   let dropFeedback = $state<string | null>(null);
-  let collapsePopoversTick = $state(0);
   let globalSettingsHotkeyRegistered = $state(false);
-  let typerStatus = $state<TyperStatusPayload>({
-    state: 'idle',
-    typedChars: 0,
-    totalChars: 0,
-  });
   let updateState = $state<AppUpdateState | null>(null);
   let requestedSettingsTab = $state<{ tab: 'about'; tick: number } | null>(null);
   let dropFeedbackTimer: ReturnType<typeof setTimeout> | null = null;
@@ -172,17 +163,7 @@
     if (!firstPath) return;
 
     try {
-      if (surface === 'settings') {
-        const text = await hud.readDroppedText(firstPath);
-        const nextProfile: CandidateProfile = {
-          ...profile,
-          resumeSummary: text.trim(),
-        };
-        profile = nextProfile;
-        await hud.saveCandidateProfile(nextProfile);
-        const fileName = firstPath.split(/[/\\]/).pop() ?? 'file';
-        showDropFeedback(`Loaded resume from ${fileName}`);
-      } else if (surface === 'pill' || surface === 'answer') {
+      if (surface === 'pill' || surface === 'answer') {
         await hud.solveDroppedFile(firstPath);
       }
     } catch (err) {
@@ -215,7 +196,6 @@
       activeChatId,
       activeIndex,
       delta,
-      settings.activeSkill,
       !bootLoaded
     );
     chatSessions = next.sessions;
@@ -444,34 +424,6 @@
         voiceRuntimeError = null;
         panicWipeTick += 1;
       }),
-      hud.onCollapsePopovers(() => {
-        collapsePopoversTick += 1;
-      }),
-      hud.onTyperState((payload) => {
-        if (payload.state === 'done' || payload.state === 'cancelled') {
-          typerStatus = { state: 'idle', typedChars: 0, totalChars: 0, remainingSecs: null };
-        } else if (payload.state === 'countdown') {
-          typerStatus = {
-            state: 'countdown',
-            typedChars: 0,
-            totalChars: payload.totalChars,
-            remainingSecs: payload.remainingSecs ?? null,
-          };
-        } else if (payload.state === 'paused' && payload.typedChars === 0 && payload.totalChars === 0) {
-          typerStatus = {
-            ...typerStatus,
-            state: 'paused',
-            remainingSecs: null,
-          };
-        } else {
-          typerStatus = {
-            state: payload.state,
-            typedChars: payload.typedChars,
-            totalChars: payload.totalChars || typerStatus.totalChars,
-            remainingSecs: payload.remainingSecs ?? null,
-          };
-        }
-      }),
       hud
         .onDragDrop((payload) => {
           if (payload.type === 'enter' || payload.type === 'over') {
@@ -506,7 +458,6 @@
           asrModels = await hud.listAsrModels();
         }
         if (surface === 'settings') {
-          profile = await hud.getCandidateProfile();
           appLogs = await hud.getAppLogs();
         }
         if (surface === 'settings' || surface === 'onboarding') {
@@ -532,15 +483,6 @@
       void unlistenPromise.then((fns) => fns.forEach((u) => u()));
     };
   });
-
-  function handleTyperError(source: string, err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (msg === 'Auto-typing stopped' || msg === 'Tap-to-Type stopped') {
-      return;
-    }
-    showDropFeedback(msg);
-    void hud.logFrontendEvent('ERROR', source, msg);
-  }
 
   async function saveSettings(next: AppSettings) {
     settings = next;
@@ -602,15 +544,12 @@
     {aiBlockedReason}
     {fileDragActive}
     {dropFeedback}
-    {collapsePopoversTick}
     {updateState}
     onSnap={() => void handleSnapAction()}
     onSnip={() => void handleSnipAction()}
     onToggleMic={() => void toggleMicListening()}
     onCycleAudioMode={(mode: AudioSourceMode) =>
       void saveSettings({ ...settings, audioSourceMode: mode })}
-    onSelectSkill={(activeSkill) => void saveSettings({ ...settings, activeSkill })}
-    onSelectLanguage={(codingLanguage) => void saveSettings({ ...settings, codingLanguage })}
     onToggleAnswer={() => {
       answerOpen = !answerOpen;
       void (answerOpen ? hud.openAnswerDeck() : hud.closeAnswerDeck());
@@ -619,7 +558,6 @@
     onOpenSettings={() => void hud.toggleSettings()}
     onOpenUpdateSettings={() => void hud.toggleSettings(true, 'about')}
     onHideAll={() => void hud.toggleVisibility()}
-    onPopoverStateChange={(open) => void hud.setPillPopover(open)}
     onDismissFeedback={dismissFeedback}
   />
 {:else if surface === 'answer'}
@@ -653,16 +591,8 @@
     onOpenSettings={() => void hud.toggleSettings(true)}
     onOpenUrl={(url) => void hud.openExternalUrl(url)}
     onCopyText={handleCopy}
-    onAutoTypeText={(code) =>
-      void hud.autoTypeText(code).catch((err) => handleTyperError('typer', err))}
-    onStartTapType={(code) =>
-      void hud.startTapType(code).catch((err) => handleTyperError('tap-typer', err))}
-    {typerStatus}
     {focusFollowupTick}
     {panicWipeTick}
-    onPauseAutoType={() => void hud.pauseAutoType()}
-    onResumeAutoType={() => void hud.resumeAutoType()}
-    onStopAutoType={() => void hud.cancelAutoType()}
     onClearHistory={() => void hud.createChatSession()}
     onClose={() => {
       answerOpen = false;
@@ -685,7 +615,6 @@
     {apiKeysConfigured}
     {asrModels}
     {downloadProgress}
-    {profile}
     {githubStats}
     {updateState}
     requestedTab={requestedSettingsTab}
@@ -726,10 +655,6 @@
     onCopyText={handleCopy}
     onOpenUrl={(url) => void hud.openExternalUrl(url)}
     onTestRoute={(route, key) => hud.testAiRoute(route, key)}
-    onSaveProfile={(nextProfile) => {
-      profile = nextProfile;
-      void hud.saveCandidateProfile(nextProfile);
-    }}
     onResetDefaults={() =>
       void hud.resetSettingsToDefaults().then((boot) => {
         settings = boot.settings;

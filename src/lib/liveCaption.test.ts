@@ -23,7 +23,6 @@ function captionFor(line: TranscriptLine): { caption: HTMLElement; cleanup: () =
       onSubmitFollowUp: vi.fn(),
       onSolveTranscript: vi.fn(),
       onCopyText: vi.fn(),
-      onAutoTypeText: vi.fn(),
       onClearHistory: vi.fn(),
       onClose: vi.fn(),
       onInputFocusChange: vi.fn(),

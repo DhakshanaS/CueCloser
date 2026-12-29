@@ -44,7 +44,6 @@ export function upsertAnswerInit(
       id: init.requestId,
       prompt: init.prompt,
       source: init.source,
-      skillId: init.skillId,
       ocrElapsedMs: init.ocrElapsedMs,
       content: '',
       streaming: true,
@@ -74,7 +73,6 @@ export function upsertAnswerInit(
         ...prev,
         prompt: preferPrompt(init.prompt, prev.prompt),
         source: init.source,
-        skillId: init.skillId,
         ocrElapsedMs: init.ocrElapsedMs ?? prev.ocrElapsedMs,
         streaming: true,
         error: undefined,
@@ -90,7 +88,6 @@ export function upsertAnswerInit(
       id: init.requestId,
       prompt: init.prompt,
       source: init.source,
-      skillId: init.skillId,
       ocrElapsedMs: init.ocrElapsedMs,
       content: '',
       streaming: true,
@@ -116,7 +113,6 @@ export function applyAnswerDelta(
   activeChatId: string,
   activeIndex: number,
   delta: StreamDelta,
-  fallbackSkillId: string,
   allowCreateMissingSession = true
 ): ChatSyncResult {
   const targetId = delta.sessionId || activeChatId;
@@ -157,7 +153,6 @@ export function applyAnswerDelta(
         id: delta.requestId,
         prompt: PLACEHOLDER_PROMPT_TEXT,
         source: 'screen',
-        skillId: fallbackSkillId,
         content: '',
         streaming: true,
         createdAt: Date.now(),

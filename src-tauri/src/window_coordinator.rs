@@ -3,25 +3,22 @@ use crate::platform;
 use crate::platform::traits::{StealthConfig, StealthStatus};
 use serde::Serialize;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 #[cfg(any(target_os = "windows", target_os = "macos"))]
-use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 use tracing::warn;
 
 #[cfg(target_os = "windows")]
 use crate::platform::windows::stealth::{
-    WindowsStealth, any_mouse_button_down, begin_window_drag_windows, cursor_inside_window_raw,
-    cursor_position_raw, focus_window_synced, foreground_hwnd_raw, hide_window_instant,
-    is_window_visible_raw, set_runtime_focus_unlock, set_window_focusable_style,
-    set_window_rect_no_activate, show_window_focused_synced, show_window_no_activate,
+    WindowsStealth, begin_window_drag_windows, cursor_position_raw, focus_window_synced,
+    hide_window_instant, is_window_visible_raw, set_runtime_focus_unlock,
+    set_window_focusable_style, set_window_rect_no_activate, show_window_focused_synced,
+    show_window_no_activate,
 };
 
 #[cfg(target_os = "macos")]
 use crate::platform::macos::stealth::{
-    MacosStealth, begin_window_drag_macos, cursor_inside_window_macos, cursor_position_macos,
-    focus_window_synced_macos, frontmost_pid_macos, hide_window_instant_macos,
-    is_mouse_button_down_macos, is_window_actually_visible_macos, set_window_focusable_style_macos,
+    MacosStealth, begin_window_drag_macos, cursor_position_macos, focus_window_synced_macos,
+    hide_window_instant_macos, is_window_actually_visible_macos, set_window_focusable_style_macos,
     set_window_rect_logical_no_activate_macos, show_window_focused_macos,
     show_window_no_activate_macos, window_logical_rect_macos,
 };
@@ -30,11 +27,7 @@ pub const ALL_OVERLAY_LABELS: [&str; 5] = ["pill", "answer", "snipper", "setting
 pub const PILL_WIDTH_LOGICAL: i32 = 560;
 pub const PILL_HEIGHT_COLLAPSED: i32 = 48;
 pub const PILL_HEIGHT_BANNER: i32 = 88;
-pub const PILL_HEIGHT_POPOVER: i32 = 236;
 pub const TOP_MARGIN_LOGICAL: i32 = 14;
-
-static POPOVER_WATCH_GEN: AtomicU64 = AtomicU64::new(0);
-static PILL_BANNER_OPEN: AtomicBool = AtomicBool::new(false);
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -57,7 +50,6 @@ struct CoordinatorState {
     focus_unlocked: bool,
     settings_centered: bool,
     pill_origin: Option<(i32, i32)>,
-    pill_popover_open: bool,
     pill_banner_open: bool,
     stealth_config: StealthConfig,
 }
@@ -85,7 +77,6 @@ impl Default for CoordinatorState {
             focus_unlocked: false,
             settings_centered: false,
             pill_origin: None,
-            pill_popover_open: false,
             pill_banner_open: false,
             stealth_config: StealthConfig::default(),
         }
@@ -285,9 +276,7 @@ impl WindowCoordinator {
 
         if !next_visible {
             set_focus_unlock_flag(false);
-            PILL_BANNER_OPEN.store(false, Ordering::Release);
             if let Ok(mut guard) = self.state.lock() {
-                guard.pill_popover_open = false;
                 guard.pill_banner_open = false;
             }
             if let Some(pill) = app.get_webview_window("pill") {
@@ -395,11 +384,9 @@ impl WindowCoordinator {
             guard.snipper_open = false;
             guard.onboarding_open = false;
             guard.focus_unlocked = false;
-            guard.pill_popover_open = false;
             guard.pill_banner_open = false;
         }
         set_focus_unlock_flag(false);
-        PILL_BANNER_OPEN.store(false, Ordering::Release);
         if let Some(pill) = app.get_webview_window("pill") {
             let _ = self.sync_pill_height(&pill);
         }
@@ -426,9 +413,7 @@ impl WindowCoordinator {
             .state
             .lock()
             .map(|g| {
-                let h = if g.pill_popover_open {
-                    PILL_HEIGHT_POPOVER
-                } else if g.pill_banner_open {
+                let h = if g.pill_banner_open {
                     PILL_HEIGHT_BANNER
                 } else {
                     PILL_HEIGHT_COLLAPSED
@@ -447,44 +432,10 @@ impl WindowCoordinator {
         let pill = app
             .get_webview_window("pill")
             .ok_or_else(|| "pill window unavailable".to_string())?;
-        PILL_BANNER_OPEN.store(open, Ordering::Release);
         if let Ok(mut guard) = self.state.lock() {
             guard.pill_banner_open = open;
         }
         self.sync_pill_height(&pill)
-    }
-
-    pub fn set_pill_popover(&self, app: &AppHandle, expanded: bool) -> Result<(), String> {
-        let pill = app
-            .get_webview_window("pill")
-            .ok_or_else(|| "pill window unavailable".to_string())?;
-        if let Ok(mut guard) = self.state.lock() {
-            guard.pill_popover_open = expanded;
-        }
-        self.sync_pill_height(&pill)?;
-
-        let watch_gen = POPOVER_WATCH_GEN
-            .fetch_add(1, Ordering::SeqCst)
-            .saturating_add(1);
-        #[cfg(target_os = "windows")]
-        if expanded && let Ok(raw_hwnd) = pill.hwnd() {
-            let pill_hwnd = raw_hwnd.0 as usize;
-            let initial_fg = foreground_hwnd_raw();
-            let app_handle = app.clone();
-            tauri::async_runtime::spawn(async move {
-                watch_popover_outside_interaction(app_handle, pill_hwnd, initial_fg, watch_gen)
-                    .await;
-            });
-        }
-        #[cfg(target_os = "macos")]
-        if expanded {
-            let initial_pid = frontmost_pid_macos();
-            let app_handle = app.clone();
-            tauri::async_runtime::spawn(async move {
-                watch_popover_outside_interaction_macos(app_handle, initial_pid, watch_gen).await;
-            });
-        }
-        Ok(())
     }
 
     pub fn open_answer_deck(&self, app: &AppHandle, gap_px: u32) -> Result<(), String> {
@@ -1075,116 +1026,6 @@ fn set_focusable_flag(window: &WebviewWindow, focusable: bool) {
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
         let _ = window.set_focusable(focusable);
-    }
-}
-
-#[cfg(target_os = "windows")]
-async fn watch_popover_outside_interaction(
-    app: AppHandle,
-    pill_hwnd: usize,
-    initial_fg: usize,
-    generation: u64,
-) {
-    // Allow 240ms grace so opening click and SWP resize settle before polling outside clicks.
-    tokio::time::sleep(Duration::from_millis(240)).await;
-    let mut saw_mouse_down = any_mouse_button_down();
-    loop {
-        tokio::time::sleep(Duration::from_millis(60)).await;
-        if POPOVER_WATCH_GEN.load(Ordering::Acquire) != generation {
-            return;
-        }
-        if !is_window_visible_raw(pill_hwnd) {
-            break;
-        }
-        let fg = foreground_hwnd_raw();
-        let fg_switched = initial_fg != 0 && fg != 0 && fg != initial_fg && fg != pill_hwnd;
-        let mouse_down = any_mouse_button_down();
-        let clicked_outside = mouse_down && !saw_mouse_down && !cursor_inside_window_raw(pill_hwnd);
-        saw_mouse_down = mouse_down;
-
-        if fg_switched || clicked_outside {
-            break;
-        }
-    }
-
-    if POPOVER_WATCH_GEN.load(Ordering::Acquire) != generation {
-        return;
-    }
-    let _ = app.emit_to("pill", "hud:collapse-popovers", ());
-    if let Some(pill) = app.get_webview_window("pill") {
-        let app_clone = app.clone();
-        let _ = pill.run_on_main_thread(move || {
-            if POPOVER_WATCH_GEN.load(Ordering::Acquire) != generation {
-                return;
-            }
-            if let Some(pill_win) = app_clone.get_webview_window("pill") {
-                let scale = pill_win.scale_factor().unwrap_or(1.0);
-                let w = (f64::from(PILL_WIDTH_LOGICAL) * scale).round() as i32;
-                let logical_h = if PILL_BANNER_OPEN.load(Ordering::Acquire) {
-                    PILL_HEIGHT_BANNER
-                } else {
-                    PILL_HEIGHT_COLLAPSED
-                };
-                let h = (f64::from(logical_h) * scale).round() as i32;
-                if let Ok(pos) = pill_win.outer_position() {
-                    let _ = set_rect_no_activate(&pill_win, pos.x, pos.y, w, h);
-                }
-            }
-        });
-    }
-}
-
-#[cfg(target_os = "macos")]
-async fn watch_popover_outside_interaction_macos(
-    app: AppHandle,
-    initial_pid: Option<i32>,
-    generation: u64,
-) {
-    tokio::time::sleep(Duration::from_millis(240)).await;
-    let mut saw_mouse_down = is_mouse_button_down_macos();
-    loop {
-        tokio::time::sleep(Duration::from_millis(60)).await;
-        if POPOVER_WATCH_GEN.load(Ordering::Acquire) != generation {
-            return;
-        }
-        let Some(pill) = app.get_webview_window("pill") else {
-            break;
-        };
-        if !is_window_actually_visible_macos(&pill) {
-            break;
-        }
-        let current_pid = frontmost_pid_macos();
-        let switched_app = initial_pid.is_some()
-            && current_pid.is_some()
-            && current_pid != initial_pid
-            && current_pid != Some(std::process::id() as i32);
-        let mouse_down = is_mouse_button_down_macos();
-        let clicked_outside = mouse_down && !saw_mouse_down && !cursor_inside_window_macos(&pill);
-        saw_mouse_down = mouse_down;
-        if switched_app || clicked_outside {
-            break;
-        }
-    }
-
-    if POPOVER_WATCH_GEN.load(Ordering::Acquire) != generation {
-        return;
-    }
-    let _ = app.emit_to("pill", "hud:collapse-popovers", ());
-    if let Some(pill) = app.get_webview_window("pill") {
-        let logical_h = if PILL_BANNER_OPEN.load(Ordering::Acquire) {
-            PILL_HEIGHT_BANNER
-        } else {
-            PILL_HEIGHT_COLLAPSED
-        };
-        if let Some((lx, ly, _, _)) = window_logical_rect_macos(&pill) {
-            let _ = set_window_rect_logical_no_activate_macos(
-                &pill,
-                lx,
-                ly,
-                f64::from(PILL_WIDTH_LOGICAL),
-                f64::from(logical_h),
-            );
-        }
     }
 }
 

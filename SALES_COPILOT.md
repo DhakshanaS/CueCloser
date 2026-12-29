@@ -16,7 +16,7 @@ stops talking. The overlay stays hidden from screen share
 | 2 | Moonshine Streaming engine (C library + ONNX Runtime) | On hold until TinyASR accuracy is judged |
 | 3 | Auto-fire reply request on client turn end, debounce, cancellation | Built, not yet tried on a call |
 | 4 | ICM knowledge base loader, `pricing.yaml` validator, Anthropic / DeepSeek / Claude Code backends | Built, not yet tried on a call |
-| 5 | Overlay: live captions + reply cards only (interview UI removed) | |
+| 5 | Overlay: live captions + reply cards only (interview UI removed) | Started: answer modes, coding languages, resume/profile, code sidebar and auto-typing are gone |
 | 6 | Evaluation on role-play calls | |
 
 ## Build and run on Windows

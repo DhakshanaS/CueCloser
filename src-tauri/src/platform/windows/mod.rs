@@ -4,4 +4,3 @@ pub mod capture;
 pub mod folder_dialog;
 pub mod ocr;
 pub mod stealth;
-pub mod typer;
