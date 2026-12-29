@@ -1,3 +1,4 @@
+pub mod claude_code;
 pub mod model_list;
 pub mod providers;
 pub mod request_log;

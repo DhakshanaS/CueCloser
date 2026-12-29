@@ -545,6 +545,21 @@
                       </button>
                     {/if}
                   </div>
+                {:else if preset?.requiresKey === false}
+                  <div class="flex items-center justify-between gap-1.5">
+                    <span class="text-[11px] text-slate-400">No API key needed</span>
+                    {#if onVerifyKey}
+                      <button
+                        type="button"
+                        disabled={verifyingProvider === route.provider}
+                        onclick={() => void testKeyInput(route.provider, preset.name)}
+                        title="Checks that Claude Code is installed, then sends one short prompt"
+                        class="rounded-lg bg-white/10 hover:bg-cyan-500/25 disabled:opacity-40 px-2 py-1.5 text-[11px] text-slate-200 cursor-pointer"
+                      >
+                        {verifyingProvider === route.provider ? '...' : 'Test'}
+                      </button>
+                    {/if}
+                  </div>
                 {:else}
                   <div class="flex items-center gap-1.5">
                     <input

@@ -1,5 +1,6 @@
 pub mod ai;
 pub mod config;
+pub mod copilot;
 pub mod logger;
 pub mod pipeline;
 pub mod platform;
@@ -114,6 +115,7 @@ fn key_presence_map() -> HashMap<String, bool> {
         "openrouter",
         "openai",
         "anthropic",
+        "deepseek",
         "custom",
         "deepgram",
         "azure_speech",
@@ -1212,18 +1214,10 @@ async fn verify_provider_key(
     api_key: Option<String>,
     base_url: Option<String>,
 ) -> Result<String, String> {
-    let provider_str = match provider {
-        LlmProviderId::Gemini => "gemini",
-        LlmProviderId::Groq => "groq",
-        LlmProviderId::Openrouter => "openrouter",
-        LlmProviderId::Openai => "openai",
-        LlmProviderId::Anthropic => "anthropic",
-        LlmProviderId::Custom => "custom",
-    };
     let effective_key = api_key
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
-        .or_else(|| secrets::load_api_key(provider_str))
+        .or_else(|| secrets::load_api_key(ai::router::provider_name(provider)))
         .unwrap_or_default();
 
     verify_provider_api_key(

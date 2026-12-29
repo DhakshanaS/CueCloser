@@ -62,6 +62,10 @@ impl RequestLog {
         self.provider_request_id = request_id_from(response.headers());
     }
 
+    pub fn set_status(&mut self, status: u16) {
+        self.status = Some(status);
+    }
+
     pub fn set_provider_request_id(&mut self, id: &str) {
         self.provider_request_id = Some(safe_id(id)).filter(|id| !id.is_empty());
     }
@@ -154,7 +158,7 @@ fn request_id_from(headers: &reqwest::header::HeaderMap) -> Option<String> {
 /// The short error code of a JSON error body: `error.type`, `error.status` or `error.code`.
 fn error_code(body: &str) -> Option<String> {
     let value: Value = serde_json::from_str(body).ok()?;
-    let error = value.get("error").unwrap_or(&value);
+    let error = value.get("error")?;
     ["type", "status", "code"]
         .iter()
         .find_map(|key| match error.get(*key) {

@@ -119,6 +119,20 @@ export const PROVIDER_PRESETS: readonly ProviderPresetMeta[] = [
     hint: 'Fast, low-cost replies during a live call.',
   },
   {
+    id: 'deepseek',
+    name: 'DeepSeek',
+    defaultModel: 'deepseek-flash',
+    requiresKey: true,
+    hint: 'DeepSeek API, with thinking turned off for fast replies.',
+  },
+  {
+    id: 'claude_code',
+    name: 'Claude Code',
+    defaultModel: 'haiku',
+    requiresKey: false,
+    hint: 'Uses Claude Code on this PC with your own sign-in. Text only, slower than an API key.',
+  },
+  {
     id: 'custom',
     name: 'OpenAI-Compatible',
     defaultModel: 'llama-3.3-70b-instruct',

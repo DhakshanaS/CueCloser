@@ -13,6 +13,8 @@ const PROVIDER_LABELS: Record<LlmProviderId, string> = {
   openrouter: 'OpenRouter',
   openai: 'OpenAI',
   anthropic: 'Anthropic',
+  deepseek: 'DeepSeek',
+  claude_code: 'Claude Code',
   custom: 'Custom',
 };
 
@@ -111,6 +113,7 @@ const AI_KEY_PROVIDERS: LlmProviderId[] = [
   'openrouter',
   'openai',
   'anthropic',
+  'deepseek',
 ];
 
 /** Checks whether ANY AI provider key is configured or a custom endpoint is active. */
@@ -134,6 +137,7 @@ export function checkAiReadiness(
   }
 
   const hasLocalRoute = enabled.some((route) => {
+    if (route.provider === 'claude_code') return true;
     if (route.provider === 'custom') {
       const base = route.baseUrl?.trim() ?? '';
       return base.length > 0 && base !== 'https://api.example.com/v1';

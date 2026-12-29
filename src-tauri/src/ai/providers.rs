@@ -22,6 +22,8 @@ pub enum RequestKind {
     Chat,
     /// The short prompt that "Test" sends in Settings.
     Test,
+    /// A reply card: one JSON object, as fast as the model can.
+    Card,
 }
 
 impl RequestKind {
@@ -29,6 +31,7 @@ impl RequestKind {
         match self {
             Self::Chat => "chat",
             Self::Test => "test",
+            Self::Card => "card",
         }
     }
 }
@@ -67,6 +70,8 @@ pub fn endpoint_for_provider(
         LlmProviderId::Openrouter => "https://openrouter.ai/api/v1/chat/completions".to_string(),
         LlmProviderId::Openai => "https://api.openai.com/v1/chat/completions".to_string(),
         LlmProviderId::Anthropic => "https://api.anthropic.com/v1/messages".to_string(),
+        LlmProviderId::Deepseek => "https://api.deepseek.com/chat/completions".to_string(),
+        LlmProviderId::ClaudeCode => "the claude program on this PC".to_string(),
         LlmProviderId::Custom => {
             // No fallback to a real provider: the Custom key must only go to the user's URL.
             // stream_provider_response refuses a Custom route without a real Base URL.
@@ -135,6 +140,18 @@ pub fn extract_sse_error(event_type: &str, raw_json: &str) -> Option<String> {
         .and_then(Value::as_str)
     {
         return Some(format!("prompt blocked by the provider ({reason})"));
+    }
+    // Claude ends these with HTTP 200, so the stop reason is the only sign of the failure.
+    match parsed
+        .as_ref()
+        .and_then(|v| v.pointer("/delta/stop_reason"))
+        .and_then(Value::as_str)
+    {
+        Some("refusal") => return Some("refusal: the model declined to answer".to_string()),
+        Some("schema_enforcement_failed") => {
+            return Some("schema_enforcement_failed: the reply did not fit the card".to_string());
+        }
+        _ => {}
     }
     let error = parsed
         .as_ref()
@@ -230,8 +247,14 @@ where
         );
     }
     let url = endpoint_for_provider(provider, base_url, model);
+    let is_card = req.kind == RequestKind::Card;
 
     let response = match provider {
+        LlmProviderId::ClaudeCode => {
+            let answer = crate::ai::claude_code::ask(model, req, log).await?;
+            on_raw_chunk(&answer);
+            return Ok(());
+        }
         LlmProviderId::Gemini => {
             let key = api_key.ok_or_else(|| "Missing Gemini API key".to_string())?;
             let mut contents = Vec::new();
@@ -257,11 +280,14 @@ where
             }
             contents.push(json!({ "role": "user", "parts": user_parts }));
 
-            let payload = json!({
+            let mut payload = json!({
                 "system_instruction": { "parts": [{ "text": req.system_prompt }] },
                 "contents": contents,
                 "generationConfig": { "temperature": 0.25 }
             });
+            if is_card {
+                payload["generationConfig"]["responseMimeType"] = json!("application/json");
+            }
 
             client
                 .post(url)
@@ -293,7 +319,7 @@ where
             };
             messages.push(json!({ "role": "user", "content": user_content }));
 
-            let payload = json!({
+            let mut payload = json!({
                 "model": model,
                 // Current models think before they answer, and thinking counts here too.
                 "max_tokens": if is_modern_claude(model) { 16_000 } else { 4096 },
@@ -301,6 +327,21 @@ where
                 "system": req.system_prompt,
                 "messages": messages
             });
+            if is_card {
+                // The knowledge base is the same for every card, so later cards read it from
+                // the cache.
+                payload["system"] = json!([{
+                    "type": "text",
+                    "text": req.system_prompt,
+                    "cache_control": { "type": "ephemeral" }
+                }]);
+                if is_modern_claude(model) {
+                    payload["output_config"] = json!({
+                        "effort": "low",
+                        "format": { "type": "json_schema", "schema": crate::copilot::card::schema() }
+                    });
+                }
+            }
 
             client
                 .post(url)
@@ -317,6 +358,7 @@ where
         LlmProviderId::Groq
         | LlmProviderId::Openrouter
         | LlmProviderId::Openai
+        | LlmProviderId::Deepseek
         | LlmProviderId::Custom => {
             let mut messages = vec![json!({ "role": "system", "content": req.system_prompt })];
             for msg in &req.history {
@@ -332,12 +374,19 @@ where
             };
             messages.push(json!({ "role": "user", "content": user_content }));
 
-            let payload = json!({
+            let mut payload = json!({
                 "model": model,
                 "stream": true,
                 "temperature": 0.25,
                 "messages": messages
             });
+            if provider == LlmProviderId::Deepseek {
+                // DeepSeek thinks at high effort unless told not to, too slow for a live call.
+                payload["thinking"] = json!({ "type": "disabled" });
+            }
+            if is_card && matches!(provider, LlmProviderId::Deepseek | LlmProviderId::Openai) {
+                payload["response_format"] = json!({ "type": "json_object" });
+            }
 
             let mut builder = client.post(url).json(&payload);
             if let Some(key) = api_key.filter(|k| !k.is_empty()) {
@@ -560,8 +609,11 @@ pub async fn verify_provider_api_key(
     api_key: &str,
 ) -> Result<String, String> {
     let key = api_key.trim();
-    if key.is_empty() && provider != LlmProviderId::Custom {
+    if key.is_empty() && !matches!(provider, LlmProviderId::Custom | LlmProviderId::ClaudeCode) {
         return Err("No API key stored for this provider".to_string());
+    }
+    if provider == LlmProviderId::ClaudeCode {
+        return crate::ai::claude_code::version().await;
     }
     let mut log = RequestLog::start("key_check", provider_name(provider), "", Some(key));
     let result = check_provider_key(client, provider, base_url, key, &mut log).await;
@@ -623,7 +675,16 @@ async fn check_provider_key(
                 log.note_send_error(&e);
                 format!("Anthropic check failed: {e}")
             })?,
-        LlmProviderId::Custom => {
+        LlmProviderId::Deepseek => client
+            .get("https://api.deepseek.com/models")
+            .bearer_auth(key)
+            .send()
+            .await
+            .map_err(|e| {
+                log.note_send_error(&e);
+                format!("DeepSeek check failed: {e}")
+            })?,
+        LlmProviderId::Custom | LlmProviderId::ClaudeCode => {
             let url = crate::ai::model_list::models_url(provider, base_url)?;
             let mut req = client.get(url);
             if !key.is_empty() {
@@ -724,6 +785,10 @@ mod tests {
 
         let gemini =
             r#"{"error":{"code":503,"message":"The model is overloaded.","status":"UNAVAILABLE"}}"#;
+        let refusal = r#"{"type":"message_delta","delta":{"stop_reason":"refusal"}}"#;
+        assert!(extract_sse_error("message_delta", refusal).is_some());
+        let normal = r#"{"type":"message_delta","delta":{"stop_reason":"end_turn"}}"#;
+        assert_eq!(extract_sse_error("message_delta", normal), None);
         assert_eq!(
             extract_sse_error("", gemini).as_deref(),
             Some("UNAVAILABLE: The model is overloaded.")

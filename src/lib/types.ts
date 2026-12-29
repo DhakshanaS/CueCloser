@@ -8,6 +8,8 @@ export type LlmProviderId =
   | 'openrouter'
   | 'openai'
   | 'anthropic'
+  | 'deepseek'
+  | 'claude_code'
   | 'custom';
 
 export type SttEngineMode =

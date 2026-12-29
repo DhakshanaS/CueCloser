@@ -23,6 +23,9 @@ pub enum LlmProviderId {
     Openrouter,
     Openai,
     Anthropic,
+    Deepseek,
+    /// The `claude` program on this PC, with its own sign-in.
+    ClaudeCode,
     Custom,
 }
 
@@ -158,6 +161,18 @@ impl Default for AppSettings {
                 ProviderRoute {
                     provider: LlmProviderId::Anthropic,
                     model: DEFAULT_ANTHROPIC_MODEL.to_string(),
+                    base_url: None,
+                    enabled: false,
+                },
+                ProviderRoute {
+                    provider: LlmProviderId::Deepseek,
+                    model: "deepseek-flash".to_string(),
+                    base_url: None,
+                    enabled: false,
+                },
+                ProviderRoute {
+                    provider: LlmProviderId::ClaudeCode,
+                    model: "haiku".to_string(),
                     base_url: None,
                     enabled: false,
                 },

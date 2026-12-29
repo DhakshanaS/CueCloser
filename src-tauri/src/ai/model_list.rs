@@ -32,6 +32,8 @@ pub fn models_url(provider: LlmProviderId, base_url: Option<&str>) -> Result<Str
         LlmProviderId::Openrouter => "https://openrouter.ai/api/v1/models".to_string(),
         LlmProviderId::Openai => "https://api.openai.com/v1/models".to_string(),
         LlmProviderId::Anthropic => ANTHROPIC_MODELS_URL.to_string(),
+        LlmProviderId::Deepseek => "https://api.deepseek.com/models".to_string(),
+        LlmProviderId::ClaudeCode => return Err("Claude Code has no model address".to_string()),
         LlmProviderId::Custom => {
             let base = base
                 .filter(|s| *s != "https://api.example.com/v1")
@@ -50,6 +52,12 @@ pub async fn list_provider_models(
     base_url: Option<&str>,
     api_key: Option<&str>,
 ) -> Result<Vec<String>, String> {
+    if provider == LlmProviderId::ClaudeCode {
+        return Ok(crate::ai::claude_code::MODELS
+            .iter()
+            .map(ToString::to_string)
+            .collect());
+    }
     let key = api_key.map(str::trim).filter(|k| !k.is_empty());
     let needs_key = !matches!(provider, LlmProviderId::Openrouter | LlmProviderId::Custom);
     if needs_key && key.is_none() {

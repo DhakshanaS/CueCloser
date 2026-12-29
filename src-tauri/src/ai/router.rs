@@ -24,6 +24,8 @@ pub(crate) fn provider_name(id: LlmProviderId) -> &'static str {
         LlmProviderId::Openrouter => "openrouter",
         LlmProviderId::Openai => "openai",
         LlmProviderId::Anthropic => "anthropic",
+        LlmProviderId::Deepseek => "deepseek",
+        LlmProviderId::ClaudeCode => "claude_code",
         LlmProviderId::Custom => "custom",
     }
 }
@@ -35,8 +37,15 @@ fn provider_label(id: LlmProviderId) -> &'static str {
         LlmProviderId::Openrouter => "OpenRouter",
         LlmProviderId::Openai => "OpenAI",
         LlmProviderId::Anthropic => "Anthropic",
+        LlmProviderId::Deepseek => "DeepSeek",
+        LlmProviderId::ClaudeCode => "Claude Code",
         LlmProviderId::Custom => "Custom",
     }
+}
+
+/// Routes that can work without a stored key.
+fn runs_without_key(id: LlmProviderId) -> bool {
+    matches!(id, LlmProviderId::Custom | LlmProviderId::ClaudeCode)
 }
 
 /// True when the route has what it needs to run: a stored key for a cloud provider, or a real
@@ -47,6 +56,7 @@ where
 {
     match route.provider {
         LlmProviderId::Custom => custom_base_url(route.base_url.as_deref()).is_some(),
+        LlmProviderId::ClaudeCode => true,
         other => has_key(other),
     }
 }
@@ -54,7 +64,7 @@ where
 /// Picks the routes to try, in order. Only active routes that can run are used, so a route
 /// with "Active" off never gets prompts while an active route can answer. When no active route
 /// can run, cloud routes that are not active but have a stored key are a silent backup, so a
-/// stored key never fails needlessly. Custom routes run only when active.
+/// stored key never fails needlessly. Custom and Claude Code routes run only when active.
 pub fn select_candidate_routes_with<F>(routes: &[ProviderRoute], has_key: F) -> Vec<ProviderRoute>
 where
     F: Fn(LlmProviderId) -> bool,
@@ -70,7 +80,7 @@ where
     let mut backup: Vec<ProviderRoute> = Vec::new();
     for route in routes {
         if !route.enabled
-            && route.provider != LlmProviderId::Custom
+            && !runs_without_key(route.provider)
             && has_key(route.provider)
             && !backup.iter().any(|o| o.provider == route.provider)
         {
@@ -85,7 +95,9 @@ where
     F: Fn(LlmProviderId) -> bool,
 {
     match route.provider {
-        LlmProviderId::Custom => route.enabled && route_is_usable(route, has_key),
+        LlmProviderId::Custom | LlmProviderId::ClaudeCode => {
+            route.enabled && route_is_usable(route, has_key)
+        }
         other => has_key(other),
     }
 }
@@ -139,7 +151,7 @@ where
     for route in candidates {
         let p_name = provider_name(route.provider);
         let key = load_api_key(p_name);
-        if key.is_none() && route.provider != LlmProviderId::Custom {
+        if key.is_none() && !runs_without_key(route.provider) {
             errors.push(format!("{p_name}: no API key stored"));
             continue;
         }
@@ -320,6 +332,16 @@ mod tests {
             true,
         )];
         assert_eq!(select_candidate_routes_with(&routes, |_| false).len(), 1);
+    }
+
+    #[test]
+    fn claude_code_runs_without_a_key_but_only_when_active() {
+        let on = [route(LlmProviderId::ClaudeCode, None, true)];
+        assert_eq!(select_candidate_routes_with(&on, |_| false).len(), 1);
+        assert_eq!(ai_routes_readiness_error_with(&on, |_| false), None);
+        let off = [route(LlmProviderId::ClaudeCode, None, false)];
+        assert!(select_candidate_routes_with(&off, |_| true).is_empty());
+        assert!(ai_routes_readiness_error_with(&off, |_| false).is_some());
     }
 
     #[test]

@@ -63,6 +63,8 @@ export const defaultSettings: AppSettings = {
     { provider: 'openrouter', model: 'openrouter/auto', enabled: false },
     { provider: 'openai', model: 'gpt-4.1-mini', enabled: false },
     { provider: 'anthropic', model: 'claude-haiku-5-5', enabled: false },
+    { provider: 'deepseek', model: 'deepseek-flash', enabled: false },
+    { provider: 'claude_code', model: 'haiku', enabled: false },
     {
       provider: 'custom',
       model: 'llama-3.3-70b-instruct',
