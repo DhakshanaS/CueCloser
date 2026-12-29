@@ -230,6 +230,13 @@ fn is_modern_claude(model: &str) -> bool {
     }
 }
 
+/// Turns thinking off for a reply card, so the first words come sooner. Only Sonnet 5.5 takes this
+/// value: Sonnet 5.6 answers HTTP 400 to every way of turning thinking off, so it stays at low
+/// effort.
+fn card_thinking(model: &str) -> Option<serde_json::Value> {
+    (model == "claude-sonnet-5-5").then(|| json!({ "type": "between_tools" }))
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn send_and_stream<F>(
     client: &reqwest::Client,
@@ -343,6 +350,9 @@ where
                         "effort": "low",
                         "format": { "type": "json_schema", "schema": crate::copilot::card::schema() }
                     });
+                }
+                if let Some(thinking) = card_thinking(model) {
+                    payload["thinking"] = thinking;
                 }
             }
 
@@ -900,6 +910,17 @@ mod tests {
             "my-model",
         ] {
             assert!(!is_modern_claude(model), "{model}");
+        }
+    }
+
+    #[test]
+    fn cards_turn_thinking_off_only_where_the_model_allows_it() {
+        assert_eq!(
+            card_thinking("claude-sonnet-5-5"),
+            Some(json!({ "type": "between_tools" }))
+        );
+        for model in ["claude-sonnet-5-6", "claude-haiku-5-5", "claude-sonnet-5"] {
+            assert_eq!(card_thinking(model), None, "{model}");
         }
     }
 
