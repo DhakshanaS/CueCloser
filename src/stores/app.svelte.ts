@@ -62,7 +62,7 @@ export const defaultSettings: AppSettings = {
     { provider: 'groq', model: 'openai/gpt-oss-120b', enabled: false },
     { provider: 'openrouter', model: 'openrouter/auto', enabled: false },
     { provider: 'openai', model: 'gpt-4.1-mini', enabled: false },
-    { provider: 'anthropic', model: 'claude-sonnet-4-20250514', enabled: false },
+    { provider: 'anthropic', model: 'claude-haiku-5-5', enabled: false },
     {
       provider: 'custom',
       model: 'llama-3.3-70b-instruct',

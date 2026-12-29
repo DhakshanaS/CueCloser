@@ -157,7 +157,7 @@ impl Default for AppSettings {
                 },
                 ProviderRoute {
                     provider: LlmProviderId::Anthropic,
-                    model: "claude-sonnet-4-20250514".to_string(),
+                    model: DEFAULT_ANTHROPIC_MODEL.to_string(),
                     base_url: None,
                     enabled: false,
                 },
@@ -182,11 +182,21 @@ const DEFAULT_GROQ_MODEL: &str = "openai/gpt-oss-120b";
 /// Groq shut this model down on 2026-08-16, so a route that names it gets only errors.
 const RETIRED_GROQ_MODEL: &str = "llama-3.3-70b-versatile";
 
+/// The fastest current Claude model, for replies during a live call.
+const DEFAULT_ANTHROPIC_MODEL: &str = "claude-haiku-5-5";
+/// Anthropic retired this earlier default on 2026-06-15.
+const RETIRED_ANTHROPIC_MODEL: &str = "claude-sonnet-4-20250514";
+
 /// Ensures missing default provider presets are present and never boots locked in click-through mode.
 pub fn normalize_loaded_settings(mut settings: AppSettings) -> AppSettings {
     for route in &mut settings.routes {
         if route.provider == LlmProviderId::Groq && route.model.trim() == RETIRED_GROQ_MODEL {
             route.model = DEFAULT_GROQ_MODEL.to_string();
+        }
+        if route.provider == LlmProviderId::Anthropic
+            && route.model.trim() == RETIRED_ANTHROPIC_MODEL
+        {
+            route.model = DEFAULT_ANTHROPIC_MODEL.to_string();
         }
     }
     settings.stealth.click_through = false;
@@ -401,6 +411,28 @@ mod tests {
             kept.routes
                 .iter()
                 .any(|r| r.provider == LlmProviderId::Groq && r.model == "qwen/qwen3.6-27b")
+        );
+    }
+
+    #[test]
+    fn a_saved_anthropic_route_with_the_retired_model_gets_the_replacement() {
+        let load = |model: &str| {
+            let mut saved = AppSettings::default();
+            for route in &mut saved.routes {
+                if route.provider == LlmProviderId::Anthropic {
+                    route.model = model.to_string();
+                }
+            }
+            let loaded = normalize_loaded_settings(saved);
+            model_of(&loaded, LlmProviderId::Anthropic).map(str::to_string)
+        };
+        assert_eq!(
+            load(RETIRED_ANTHROPIC_MODEL).as_deref(),
+            Some(DEFAULT_ANTHROPIC_MODEL)
+        );
+        assert_eq!(
+            load("claude-sonnet-5-6").as_deref(),
+            Some("claude-sonnet-5-6")
         );
     }
 

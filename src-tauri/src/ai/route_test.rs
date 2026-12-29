@@ -3,7 +3,7 @@
 //! its real error before the user asks a question.
 
 use crate::ai::providers::{
-    InferenceRequest, custom_base_url, endpoint_for_provider, stream_provider_response,
+    InferenceRequest, RequestKind, custom_base_url, endpoint_for_provider, stream_provider_response,
 };
 use crate::ai::sanitizer::StreamSanitizer;
 use crate::config::secrets::redact_sensitive_tokens;
@@ -48,7 +48,8 @@ pub async fn test_route(
         system_prompt: TEST_SYSTEM_PROMPT.to_string(),
         history: Vec::new(),
         user_prompt: TEST_PROMPT.to_string(),
-        image_jpeg: None,
+        kind: RequestKind::Test,
+        ..Default::default()
     };
     let started = Instant::now();
     let mut sanitizer = StreamSanitizer::default();

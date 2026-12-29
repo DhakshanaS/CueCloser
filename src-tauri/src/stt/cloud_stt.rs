@@ -1,3 +1,4 @@
+use crate::ai::request_log::RequestLog;
 use crate::config::settings::SttEngineMode;
 use reqwest::multipart;
 use serde::Deserialize;
@@ -104,6 +105,8 @@ fn azure_stt_locale(language: &str) -> &str {
     }
 }
 
+const GROQ_STT_MODEL: &str = "whisper-large-v3-turbo";
+
 /// Optional cloud STT fallback when local Whisper is disabled or bypassed.
 pub async fn transcribe_cloud(
     client: &reqwest::Client,
@@ -116,6 +119,41 @@ pub async fn transcribe_cloud(
     if samples_16khz.is_empty() {
         return Ok(String::new());
     }
+    let (provider, model) = match engine {
+        SttEngineMode::GroqWhisper => ("groq", GROQ_STT_MODEL),
+        SttEngineMode::Deepgram => ("deepgram", "nova-3"),
+        SttEngineMode::AzureRest => ("azure_speech", ""),
+        SttEngineMode::TinyAsr | SttEngineMode::MoonshineStreaming => {
+            return Err("a streaming engine is selected, not a cloud one".to_string());
+        }
+        SttEngineMode::GeminiLive => {
+            return Err("Gemini Live streams audio and does not upload turns".to_string());
+        }
+    };
+    let mut log = RequestLog::start("speech", provider, model, Some(api_key));
+    let result = upload_turn(
+        client,
+        engine,
+        api_key,
+        azure_region,
+        language,
+        samples_16khz,
+        &mut log,
+    )
+    .await;
+    log.finish(&result);
+    result
+}
+
+async fn upload_turn(
+    client: &reqwest::Client,
+    engine: SttEngineMode,
+    api_key: &str,
+    azure_region: Option<&str>,
+    language: &str,
+    samples_16khz: &[f32],
+    log: &mut RequestLog,
+) -> Result<String, String> {
     let wav = encode_pcm16_wav(samples_16khz, 16_000);
 
     match engine {
@@ -125,7 +163,7 @@ pub async fn transcribe_cloud(
                 .mime_str("audio/wav")
                 .map_err(|e| e.to_string())?;
             let mut form = multipart::Form::new()
-                .text("model", "whisper-large-v3-turbo")
+                .text("model", GROQ_STT_MODEL)
                 .part("file", file_part);
             if !language.is_empty() && language != "auto" {
                 form = form.text("language", language.to_string());
@@ -136,7 +174,11 @@ pub async fn transcribe_cloud(
                 .multipart(form)
                 .send()
                 .await
-                .map_err(|e| format!("Groq Whisper request error: {e}"))?;
+                .map_err(|e| {
+                    log.note_send_error(&e);
+                    format!("Groq Whisper request error: {e}")
+                })?;
+            log.observe(&res);
             if !res.status().is_success() {
                 return Err(format!("Groq Whisper HTTP {}", res.status()));
             }
@@ -159,7 +201,11 @@ pub async fn transcribe_cloud(
                 .body(wav)
                 .send()
                 .await
-                .map_err(|e| format!("Deepgram request error: {e}"))?;
+                .map_err(|e| {
+                    log.note_send_error(&e);
+                    format!("Deepgram request error: {e}")
+                })?;
+            log.observe(&res);
             if !res.status().is_success() {
                 return Err(format!("Deepgram HTTP {}", res.status()));
             }
@@ -195,18 +241,19 @@ pub async fn transcribe_cloud(
                 .body(wav)
                 .send()
                 .await
-                .map_err(|e| format!("Azure Speech request error: {e}"))?;
+                .map_err(|e| {
+                    log.note_send_error(&e);
+                    format!("Azure Speech request error: {e}")
+                })?;
+            log.observe(&res);
             if !res.status().is_success() {
                 return Err(format!("Azure Speech HTTP {}", res.status()));
             }
             let body: AzureSttResponse = res.json().await.map_err(|e| e.to_string())?;
             Ok(body.display_text.unwrap_or_default().trim().to_string())
         }
-        SttEngineMode::TinyAsr | SttEngineMode::MoonshineStreaming => {
-            Err("a streaming engine is selected, not a cloud one".to_string())
-        }
-        SttEngineMode::GeminiLive => {
-            Err("Gemini Live streams audio and does not upload turns".to_string())
+        SttEngineMode::TinyAsr | SttEngineMode::MoonshineStreaming | SttEngineMode::GeminiLive => {
+            Err("not a cloud upload engine".to_string())
         }
     }
 }

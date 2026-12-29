@@ -1,3 +1,5 @@
+use crate::ai::request_log::RequestLog;
+use crate::ai::router::provider_name;
 use crate::config::settings::LlmProviderId;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -13,8 +15,29 @@ pub struct ChatMessage {
     pub text: String,
 }
 
-#[derive(Debug, Clone)]
+/// What a request is for. It names the request in the log and sets the reply format.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum RequestKind {
+    #[default]
+    Chat,
+    /// The short prompt that "Test" sends in Settings.
+    Test,
+}
+
+impl RequestKind {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Chat => "chat",
+            Self::Test => "test",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
 pub struct InferenceRequest {
+    /// The app's id for this request, for the log.
+    pub request_id: String,
+    pub kind: RequestKind,
     pub system_prompt: String,
     pub history: Vec<ChatMessage>,
     pub user_prompt: String,
@@ -150,6 +173,52 @@ pub async fn stream_provider_response<F>(
     base_url: Option<&str>,
     api_key: Option<&str>,
     req: &InferenceRequest,
+    on_raw_chunk: F,
+) -> Result<(), String>
+where
+    F: FnMut(&str),
+{
+    let mut log = RequestLog::start(req.kind.name(), provider_name(provider), model, api_key)
+        .for_app_request(&req.request_id);
+    let result = send_and_stream(
+        client,
+        provider,
+        model,
+        base_url,
+        api_key,
+        req,
+        &mut log,
+        on_raw_chunk,
+    )
+    .await;
+    log.finish(&result);
+    result
+}
+
+/// Claude models from 4.6 on (and every 5.x) take `output_config` and long outputs. Older ids
+/// answer HTTP 400 to them.
+fn is_modern_claude(model: &str) -> bool {
+    let numbers: Vec<u32> = model
+        .split('-')
+        .filter(|part| part.len() <= 2)
+        .filter_map(|part| part.parse().ok())
+        .collect();
+    match numbers.as_slice() {
+        [major, ..] if *major >= 5 => true,
+        [4, minor, ..] => *minor >= 6,
+        _ => false,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn send_and_stream<F>(
+    client: &reqwest::Client,
+    provider: LlmProviderId,
+    model: &str,
+    base_url: Option<&str>,
+    api_key: Option<&str>,
+    req: &InferenceRequest,
+    log: &mut RequestLog,
     mut on_raw_chunk: F,
 ) -> Result<(), String>
 where
@@ -200,7 +269,10 @@ where
                 .json(&payload)
                 .send()
                 .await
-                .map_err(|e| format!("Gemini connection error: {e}"))?
+                .map_err(|e| {
+                    log.note_send_error(&e);
+                    format!("Gemini connection error: {e}")
+                })?
         }
         LlmProviderId::Anthropic => {
             let key = api_key.ok_or_else(|| "Missing Anthropic API key".to_string())?;
@@ -223,7 +295,8 @@ where
 
             let payload = json!({
                 "model": model,
-                "max_tokens": 4096,
+                // Current models think before they answer, and thinking counts here too.
+                "max_tokens": if is_modern_claude(model) { 16_000 } else { 4096 },
                 "stream": true,
                 "system": req.system_prompt,
                 "messages": messages
@@ -236,7 +309,10 @@ where
                 .json(&payload)
                 .send()
                 .await
-                .map_err(|e| format!("Anthropic connection error: {e}"))?
+                .map_err(|e| {
+                    log.note_send_error(&e);
+                    format!("Anthropic connection error: {e}")
+                })?
         }
         LlmProviderId::Groq
         | LlmProviderId::Openrouter
@@ -275,16 +351,18 @@ where
                     .header("X-Title", "OpenCluely");
             }
 
-            builder
-                .send()
-                .await
-                .map_err(|e| format!("{provider:?} connection error: {e}"))?
+            builder.send().await.map_err(|e| {
+                log.note_send_error(&e);
+                format!("{provider:?} connection error: {e}")
+            })?
         }
     };
 
+    log.observe(&response);
     let status = response.status();
     if !status.is_success() {
         let body = response.text().await.unwrap_or_default();
+        log.note_error_body(&body);
         let snippet: String = body.chars().take(180).collect();
         let reason = failure_reason(status.as_u16(), &body);
         return Err(format!(
@@ -297,6 +375,7 @@ where
     let url = response.url().to_string();
     let content_type = reply_content_type(response.headers());
     if content_type == "text/html" {
+        log.note_error("web_page");
         return Err(web_page_error(provider, &url, status));
     }
     let mut got_text = false;
@@ -308,6 +387,7 @@ where
             .map_err(|e| format!("{provider:?} reply could not be read: {e}"))?;
         if serde_json::from_str::<Value>(&body).is_ok() {
             if let Some(err) = extract_sse_error("", &body) {
+                log.note_error_body(&body);
                 return Err(format!("{provider:?} error: {err}"));
             }
             if let Some(text) = answer_from_json(&body) {
@@ -317,18 +397,22 @@ where
         } else {
             // An event stream that the server labels as JSON.
             for (event, data) in sse_text_events(&body) {
-                got_text |= handle_stream_event(provider, &event, &data, &mut on_raw_chunk)?;
+                got_text |= handle_stream_event(provider, &event, &data, log, &mut on_raw_chunk)?;
             }
         }
     } else {
         let mut sse = response.bytes_stream().eventsource();
         while let Some(event_res) = sse.next().await {
-            let event = event_res.map_err(|e| format!("SSE stream error: {e}"))?;
+            let event = event_res.map_err(|e| {
+                log.note_error("stream_broken");
+                format!("SSE stream error: {e}")
+            })?;
             got_text |=
-                handle_stream_event(provider, &event.event, &event.data, &mut on_raw_chunk)?;
+                handle_stream_event(provider, &event.event, &event.data, log, &mut on_raw_chunk)?;
         }
     }
     if !got_text {
+        log.note_error("no_text");
         let kind = if content_type.is_empty() {
             "no content type"
         } else {
@@ -363,6 +447,7 @@ fn handle_stream_event<F: FnMut(&str)>(
     provider: LlmProviderId,
     event: &str,
     data: &str,
+    log: &mut RequestLog,
     on_raw_chunk: &mut F,
 ) -> Result<bool, String> {
     let data = data.trim();
@@ -372,6 +457,8 @@ fn handle_stream_event<F: FnMut(&str)>(
     // An error frame must fail the stream, so the router can fail over (before any text)
     // or show the error (after text), instead of ending with an empty "done".
     if let Some(err) = extract_sse_error(event, data) {
+        log.note_error("stream_error");
+        log.note_error_body(data);
         return Err(format!("{provider:?} stream error: {err}"));
     }
     let delta = match provider {
@@ -476,51 +563,80 @@ pub async fn verify_provider_api_key(
     if key.is_empty() && provider != LlmProviderId::Custom {
         return Err("No API key stored for this provider".to_string());
     }
+    let mut log = RequestLog::start("key_check", provider_name(provider), "", Some(key));
+    let result = check_provider_key(client, provider, base_url, key, &mut log).await;
+    log.finish(&result);
+    result
+}
 
+async fn check_provider_key(
+    client: &reqwest::Client,
+    provider: LlmProviderId,
+    base_url: Option<&str>,
+    key: &str,
+    log: &mut RequestLog,
+) -> Result<String, String> {
     let res = match provider {
         LlmProviderId::Gemini => client
             .get("https://generativelanguage.googleapis.com/v1beta/models")
             .header("x-goog-api-key", key)
             .send()
             .await
-            .map_err(|e| format!("Gemini check failed: {e}"))?,
+            .map_err(|e| {
+                log.note_send_error(&e);
+                format!("Gemini check failed: {e}")
+            })?,
         LlmProviderId::Groq => client
             .get("https://api.groq.com/openai/v1/models")
             .bearer_auth(key)
             .send()
             .await
-            .map_err(|e| format!("Groq check failed: {e}"))?,
+            .map_err(|e| {
+                log.note_send_error(&e);
+                format!("Groq check failed: {e}")
+            })?,
         LlmProviderId::Openrouter => client
             .get("https://openrouter.ai/api/v1/models")
             .bearer_auth(key)
             .send()
             .await
-            .map_err(|e| format!("OpenRouter check failed: {e}"))?,
+            .map_err(|e| {
+                log.note_send_error(&e);
+                format!("OpenRouter check failed: {e}")
+            })?,
         LlmProviderId::Openai => client
             .get("https://api.openai.com/v1/models")
             .bearer_auth(key)
             .send()
             .await
-            .map_err(|e| format!("OpenAI check failed: {e}"))?,
+            .map_err(|e| {
+                log.note_send_error(&e);
+                format!("OpenAI check failed: {e}")
+            })?,
         LlmProviderId::Anthropic => client
             .get("https://api.anthropic.com/v1/models")
             .header("x-api-key", key)
             .header("anthropic-version", "2023-06-01")
             .send()
             .await
-            .map_err(|e| format!("Anthropic check failed: {e}"))?,
+            .map_err(|e| {
+                log.note_send_error(&e);
+                format!("Anthropic check failed: {e}")
+            })?,
         LlmProviderId::Custom => {
             let url = crate::ai::model_list::models_url(provider, base_url)?;
             let mut req = client.get(url);
             if !key.is_empty() {
                 req = req.bearer_auth(key);
             }
-            req.send()
-                .await
-                .map_err(|e| format!("Custom endpoint check failed: {e}"))?
+            req.send().await.map_err(|e| {
+                log.note_send_error(&e);
+                format!("Custom endpoint check failed: {e}")
+            })?
         }
     };
 
+    log.observe(&res);
     let status = res.status();
     if status.is_success() {
         // A website answers 200 to any address, so a web page does not prove the key.
@@ -530,6 +646,7 @@ pub async fn verify_provider_api_key(
         Ok(format!("{provider:?} key verified (HTTP {status})"))
     } else {
         let body = res.text().await.unwrap_or_default();
+        log.note_error_body(&body);
         let snippet: String = body.chars().take(160).collect();
         Err(format!("HTTP {status}: {snippet}"))
     }
@@ -694,7 +811,27 @@ mod tests {
             system_prompt: "You are helpful.".into(),
             history: Vec::new(),
             user_prompt: "Explain sharding".into(),
-            image_jpeg: None,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn long_outputs_only_for_claude_models_that_take_them() {
+        for model in [
+            "claude-haiku-5-5",
+            "claude-sonnet-5-6",
+            "claude-opus-5",
+            "claude-sonnet-4-6",
+        ] {
+            assert!(is_modern_claude(model), "{model}");
+        }
+        for model in [
+            "claude-haiku-4-5",
+            "claude-sonnet-4-20250514",
+            "claude-3-5-haiku-20241022",
+            "my-model",
+        ] {
+            assert!(!is_modern_claude(model), "{model}");
         }
     }
 

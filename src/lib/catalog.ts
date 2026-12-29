@@ -114,9 +114,9 @@ export const PROVIDER_PRESETS: readonly ProviderPresetMeta[] = [
   {
     id: 'anthropic',
     name: 'Anthropic Claude',
-    defaultModel: 'claude-sonnet-4-20250514',
+    defaultModel: 'claude-haiku-5-5',
     requiresKey: true,
-    hint: 'Deep coding and system design reasoning.',
+    hint: 'Fast, low-cost replies during a live call.',
   },
   {
     id: 'custom',

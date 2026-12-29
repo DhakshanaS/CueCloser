@@ -1,6 +1,8 @@
 //! Model ids that a provider lists for the user's key, for the model picker of each route in
 //! Settings -> AI Models. The calls are the same model-list endpoints that "Test" reads.
 
+use crate::ai::request_log::RequestLog;
+use crate::ai::router::provider_name;
 use crate::config::secrets::redact_sensitive_tokens;
 use crate::config::settings::LlmProviderId;
 use serde_json::Value;
@@ -54,7 +56,20 @@ pub async fn list_provider_models(
         return Err("No API key: paste a key or save one first".to_string());
     }
     let url = models_url(provider, base_url)?;
-    let mut req = client.get(&url);
+    let mut log = RequestLog::start("model_list", provider_name(provider), "", key);
+    let result = fetch_models(client, provider, &url, key, &mut log).await;
+    log.finish(&result);
+    result
+}
+
+async fn fetch_models(
+    client: &reqwest::Client,
+    provider: LlmProviderId,
+    url: &str,
+    key: Option<&str>,
+    log: &mut RequestLog,
+) -> Result<Vec<String>, String> {
+    let mut req = client.get(url);
     if let Some(key) = key {
         req = match provider {
             LlmProviderId::Gemini => req.header("x-goog-api-key", key),
@@ -64,13 +79,15 @@ pub async fn list_provider_models(
             _ => req.bearer_auth(key),
         };
     }
-    let res = req
-        .send()
-        .await
-        .map_err(|e| redact_sensitive_tokens(&format!("Could not reach {url}: {e}")))?;
+    let res = req.send().await.map_err(|e| {
+        log.note_send_error(&e);
+        redact_sensitive_tokens(&format!("Could not reach {url}: {e}"))
+    })?;
+    log.observe(&res);
     let status = res.status();
     let body = res.text().await.unwrap_or_default();
     if !status.is_success() {
+        log.note_error_body(&body);
         let snippet: String = body.chars().take(160).collect();
         return Err(redact_sensitive_tokens(&format!(
             "HTTP {status}: {snippet}"

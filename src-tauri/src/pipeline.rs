@@ -661,10 +661,12 @@ impl PipelineRuntime {
             .history_override
             .unwrap_or_else(|| self.snapshot_history());
         let req = InferenceRequest {
+            request_id: input.request_id.clone(),
             system_prompt: sys_prompt,
             history,
             user_prompt: input.prompt.clone(),
             image_jpeg: input.image_jpeg,
+            ..Default::default()
         };
 
         let mut full_answer = String::new();
