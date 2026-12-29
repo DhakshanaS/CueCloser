@@ -16,6 +16,8 @@ use config::chats::{
 };
 use config::secrets;
 use config::settings::{AppSettings, LlmProviderId, load_settings, save_settings};
+use copilot::auto_reply::AutoReply;
+use copilot::kb::{self, KbStatus};
 use logger::LogEntry;
 use pipeline::{CaptureSummary, PipelineRuntime, PromptRunInput, read_dropped_text_file};
 use platform::traits::{CaptureRect, KeyTyper, StealthConfig, StealthStatus, TyperOptions};
@@ -59,6 +61,7 @@ pub struct AppState {
     pub github_stats_cache: Mutex<Option<(std::time::Instant, GitHubRepoStats)>>,
     pub coordinator: WindowCoordinator,
     pub pipeline: Arc<PipelineRuntime>,
+    pub auto_reply: Arc<AutoReply>,
     pub download_control: DownloadControl,
     pub active_download: AtomicBool,
     pub panic_generation: AtomicU64,
@@ -306,6 +309,9 @@ fn update_settings(
         status
     };
     let _ = app.emit("hud:settings-updated", &next);
+    if prev.auto_reply && !next.auto_reply {
+        state.auto_reply.stop(&app);
+    }
     if prev.listener_settings_differ(&next) {
         restart_listener_with(&app, &state, &next);
     }
@@ -373,6 +379,7 @@ fn execute_panic_wipe(app: &AppHandle, state: &AppState) -> Result<HudVisibility
     state.panic_generation.fetch_add(1, Ordering::SeqCst);
     // Drop queued audio instead of the graceful drain, which can send speech to a cloud STT.
     let _ = state.pipeline.abort_listening();
+    state.auto_reply.stop(app);
     stop_auto_watch(app, state);
     state.pipeline.clear_history();
     if let Ok(mut chats) = state.chats.lock() {
@@ -563,9 +570,17 @@ fn start_listening(app: AppHandle, state: State<AppState>) -> Result<(), String>
     Ok(())
 }
 
+/// Reads the knowledge base folder and reports what cards can use from it.
+#[tauri::command]
+async fn get_sales_kb_status(dir: String) -> Result<KbStatus, String> {
+    let dir = kb::find_dir(&dir)?;
+    Ok(kb::load(&dir)?.status(&dir))
+}
+
 #[tauri::command]
 fn stop_listening(app: AppHandle, state: State<AppState>) -> Result<(), String> {
     state.pipeline.stop_listening()?;
+    state.auto_reply.stop(&app);
     let _ = app.emit("hud:listening-changed", false);
     info!("live audio listening stopped");
     Ok(())
@@ -1872,6 +1887,7 @@ pub fn run() {
                 github_stats_cache: Mutex::new(None),
                 coordinator,
                 pipeline,
+                auto_reply: Arc::default(),
                 download_control: DownloadControl::default(),
                 active_download: AtomicBool::new(false),
                 panic_generation: AtomicU64::new(0),
@@ -1914,6 +1930,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_app_state,
+            get_sales_kb_status,
             get_github_repo_stats,
             update_settings,
             reset_settings_to_defaults,

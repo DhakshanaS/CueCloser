@@ -36,6 +36,7 @@
     AppUpdateState,
     CandidateProfile,
     GitHubRepoStats,
+    KbStatus,
     LlmProviderId,
     LogEntry,
     ModelDownloadProgress,
@@ -63,6 +64,8 @@
     onRequestMacosPermission?: (kind: 'screen' | 'accessibility' | 'microphone') => void;
     onRefreshMacosPermissions?: () => void;
     onSave: (next: AppSettings) => void;
+    /** Reads the knowledge base folder; throws with the reason on failure. */
+    onCheckKb?: (dir: string) => Promise<KbStatus>;
     onSaveKey: (provider: string, key: string) => void;
     onVerifyKey?: (provider: LlmProviderId, key?: string, baseUrl?: string) => Promise<string>;
     onDownloadAsr: (modelId: string) => void;
@@ -105,6 +108,7 @@
     onRequestMacosPermission,
     onRefreshMacosPermissions,
     onSave,
+    onCheckKb,
     onSaveKey,
     onVerifyKey,
     onDownloadAsr,
@@ -269,6 +273,20 @@
         text: `Chat failed: ${err instanceof Error ? err.message : String(err)}`,
       };
       return false;
+    }
+  }
+
+  let kbStatus = $state<KbStatus | null>(null);
+  let kbError = $state<string | null>(null);
+
+  async function checkKb() {
+    if (!onCheckKb) return;
+    kbError = null;
+    try {
+      kbStatus = await onCheckKb(draft.salesKbDir);
+    } catch (err) {
+      kbStatus = null;
+      kbError = err instanceof Error ? err.message : String(err);
     }
   }
 
@@ -736,6 +754,73 @@
               <p class="text-[10px] text-emerald-200/90 bg-emerald-500/10 rounded-lg px-2.5 py-1.5">
                 On: the speech engine re-reads the sentence about every second to show live text. Off: each sentence is transcribed once, when it ends, so the speech engine does less work. Gemini Live streams all audio either way; Off only hides its live words. Applies right away, even while listening.
               </p>
+            {/if}
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between gap-4">
+              <div>
+                <div class="flex items-center gap-1.5 font-medium">
+                  <span>Reply Cards</span>
+                  <button type="button" onclick={() => toggleInfo('autoReply')} class="text-slate-400 hover:text-emerald-300 cursor-pointer" title="What does this do?">
+                    <Info class="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <div class="text-[11px] text-slate-400">Show 3 bullets each time the client stops talking</div>
+              </div>
+              <input
+                type="checkbox"
+                aria-label="Reply Cards"
+                checked={draft.autoReply}
+                onchange={(e) => {
+                  const next = clonePlain(draft);
+                  next.autoReply = e.currentTarget.checked;
+                  commit(next);
+                }}
+                class="accent-emerald-400 cursor-pointer"
+              />
+            </div>
+            {#if openInfoKey === 'autoReply'}
+              <p class="text-[10px] text-emerald-200/90 bg-emerald-500/10 rounded-lg px-2.5 py-1.5">
+                Each finished client turn sends the last 90 seconds of the call and your knowledge base to the active provider in AI Models. Works with TinyASR when the sound source is Both or Computer Speaker Only. The client's voice is never heard with Your Microphone Only.
+              </p>
+            {/if}
+            <div class="flex items-center gap-1.5">
+              <input
+                type="text"
+                aria-label="Knowledge base folder"
+                value={draft.salesKbDir}
+                onchange={(e) => {
+                  const next = clonePlain(draft);
+                  next.salesKbDir = e.currentTarget.value.trim();
+                  commit(next);
+                  void checkKb();
+                }}
+                placeholder="Knowledge base folder (empty: the sales-kb folder of this app)"
+                class="flex-1 rounded-lg border border-white/10 bg-black/35 px-2.5 py-1.5 text-[11px] font-mono text-slate-100 outline-none focus:border-emerald-400/50"
+              />
+              {#if onCheckKb}
+                <button
+                  type="button"
+                  onclick={() => void checkKb()}
+                  class="rounded-lg bg-white/10 hover:bg-cyan-500/25 px-2 py-1.5 text-[11px] text-slate-200 cursor-pointer"
+                >
+                  Check
+                </button>
+              {/if}
+            </div>
+            {#if kbError}
+              <p class="text-[10px] text-rose-300 break-words">{kbError}</p>
+            {:else if kbStatus}
+              <div data-testid="kb-status" class="text-[10px] space-y-0.5 break-words">
+                <p class="text-emerald-300">{kbStatus.files} files and {kbStatus.packages} prices loaded from {kbStatus.dir}</p>
+                {#each kbStatus.warnings as warning, i (i)}
+                  <p class="text-amber-200">{warning}</p>
+                {/each}
+                {#if kbStatus.unfilled.length > 0}
+                  <p class="text-amber-200">Still has [fill in]: {kbStatus.unfilled.join(', ')}</p>
+                {/if}
+              </div>
             {/if}
           </div>
 

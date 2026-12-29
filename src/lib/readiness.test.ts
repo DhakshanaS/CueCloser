@@ -89,6 +89,11 @@ describe('feature readiness checks', () => {
     }));
     expect(checkAiReadiness(customSettings, {}).ready).toBe(true);
 
+    // Claude Code has its own sign-in, so it needs no key, but it must be active.
+    const claudeCode = structuredClone(defaultSettings);
+    claudeCode.routes = claudeCode.routes.map((r) => ({ ...r, enabled: r.provider === 'claude_code' }));
+    expect(checkAiReadiness(claudeCode, {}).ready).toBe(true);
+
     // Setting ANY LLM key (e.g. Gemini) never blocks AI features even if another route was toggled active.
     const groqSelected = structuredClone(defaultSettings);
     groqSelected.routes = groqSelected.routes.map((r) => ({

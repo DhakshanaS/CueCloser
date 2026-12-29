@@ -28,6 +28,7 @@
   import { renderAssistantMarkdown } from '../lib/markdown';
   import { errorNeedsSettingsAction } from '../lib/readiness';
   import { stripReasoningTags } from '../lib/sanitizer';
+  import { CARD_LABELS, EMPTY_REPLY, type ReplyState } from '../lib/replyCard';
   import type { AnswerEntry, AppSettings, ChatSession, TranscriptLine, TyperStatusPayload } from '../lib/types';
 
   interface Props {
@@ -38,6 +39,7 @@
     entries: AnswerEntry[];
     activeIndex: number;
     liveTranscript: TranscriptLine | null;
+    reply?: ReplyState;
     listening?: boolean;
     voiceBlockedReason?: string | null;
     aiBlockedReason?: string | null;
@@ -75,6 +77,7 @@
     entries,
     activeIndex,
     liveTranscript,
+    reply = EMPTY_REPLY,
     listening = false,
     voiceBlockedReason = null,
     aiBlockedReason = null,
@@ -594,6 +597,51 @@
           </button>
         {/if}
       </div>
+    {/if}
+
+    <!-- Reply card for the client's last turn. The old card stays, dimmed, until the next is ready. -->
+    {#if reply.card || reply.loading || reply.error}
+      <section
+        data-testid="reply-card"
+        aria-live="polite"
+        class="px-4 py-2.5 border-b border-emerald-400/20 bg-emerald-950/30 shrink-0 space-y-1.5"
+      >
+        <div class="flex items-center gap-2 text-[10px] text-slate-400 min-w-0">
+          {#if reply.card}
+            <span class="font-mono uppercase px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-200 shrink-0">
+              {CARD_LABELS[reply.card.kind]}
+            </span>
+          {/if}
+          {#if reply.loading}
+            <Loader2 class="w-3 h-3 animate-spin shrink-0 text-emerald-300" />
+          {/if}
+          <span class="truncate" title={reply.clientText}>{reply.clientText}</span>
+          {#if reply.card && !reply.loading && reply.latencyMs}
+            <span class="font-mono shrink-0 ml-auto" title={reply.model}>{(reply.latencyMs / 1000).toFixed(1)} s</span>
+          {/if}
+        </div>
+        {#if reply.error}
+          <p class="text-[11px] text-rose-300 break-words">{reply.error}</p>
+        {/if}
+        {#if reply.card}
+          <ul class="space-y-1 text-sm font-medium text-slate-50 {reply.loading ? 'opacity-50' : ''}">
+            {#each reply.card.bullets as bullet, i (i)}
+              <li class="flex gap-2"><span class="text-emerald-300">•</span><span>{bullet}</span></li>
+            {/each}
+          </ul>
+          {#if reply.card.blocked.length > 0}
+            <p class="text-[10px] text-amber-200">Removed: {reply.card.blocked.join('; ')}</p>
+          {/if}
+          {#if reply.warning}
+            <p class="text-[10px] text-amber-200">{reply.warning}</p>
+          {/if}
+          {#if reply.card.sources.length > 0}
+            <p class="text-[10px] font-mono text-slate-500 truncate" title={reply.card.sources.join(', ')}>
+              {reply.card.sources.join(', ')}
+            </p>
+          {/if}
+        {/if}
+      </section>
     {/if}
 
     <!-- Split Workspace: Main Session Thread (Left) + Extracted Code Snippets Sidebar (Right) -->

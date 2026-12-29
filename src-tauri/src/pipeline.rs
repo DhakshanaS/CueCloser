@@ -4,6 +4,7 @@ use crate::ai::providers::{ChatMessage, InferenceRequest};
 use crate::ai::router::{StreamDelta, run_with_failover};
 use crate::config::secrets;
 use crate::config::settings::{AppSettings, AudioSourceMode, SttEngineMode};
+use crate::copilot::auto_reply;
 use crate::platform::traits::{
     AudioCapture, AudioChunk, AudioSourceKind, CaptureRect, CapturedFrame, OcrEngine, ScreenGrabber,
 };
@@ -903,6 +904,7 @@ fn cached_engine(
 fn emit_worker_output(app: &AppHandle, out: WorkerOutput, live_captions: bool) {
     match out {
         WorkerOutput::Caption { speaker, text } => {
+            auto_reply::caption(app, speaker);
             if live_captions {
                 let turn_seq = NEXT_TRANSCRIPT_TURN.load(Ordering::Acquire);
                 let _ = app.emit(
@@ -940,11 +942,12 @@ fn emit_worker_output(app: &AppHandle, out: WorkerOutput, live_captions: bool) {
                 TurnEndPayload {
                     id,
                     speaker: speaker_id(speaker),
-                    text,
+                    text: text.clone(),
                     confidence,
                     timestamp,
                 },
             );
+            auto_reply::turn_end(app, speaker, &text);
         }
         WorkerOutput::Error { speaker, message } => {
             let _ = app.emit("hud:audio-error", format!("{}: {message}", speaker.label()));

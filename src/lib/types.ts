@@ -157,6 +157,37 @@ export interface TurnEndEvent {
   timestamp: number;
 }
 
+export type CardKind = 'answer' | 'pricing' | 'objection' | 'next_q';
+
+export interface ReplyCard {
+  kind: CardKind;
+  bullets: string[];
+  sources: string[];
+  /** Why bullets were replaced, such as a price that pricing.yaml does not hold. */
+  blocked: string[];
+}
+
+export interface ReplyCardEvent {
+  /** Grows with each card; an event with a lower number is out of date. */
+  seq: number;
+  status: 'loading' | 'ready' | 'error' | 'cancelled';
+  clientText?: string | null;
+  card?: ReplyCard | null;
+  warning?: string | null;
+  error?: string | null;
+  provider?: string | null;
+  model?: string | null;
+  latencyMs?: number | null;
+}
+
+export interface KbStatus {
+  dir: string;
+  files: number;
+  packages: number;
+  warnings: string[];
+  unfilled: string[];
+}
+
 export interface ModelDownloadProgress {
   modelId: string;
   downloadedBytes: number;
@@ -239,6 +270,10 @@ export interface AppSettings {
   /** Words the speech engine should favour (product names, SKUs, client names). */
   asrBiasTerms: string[];
   liveCaptions: boolean;
+  /** Show a reply card each time the client finishes a turn. */
+  autoReply: boolean;
+  /** Knowledge base folder; empty means the sales-kb folder that comes with the app. */
+  salesKbDir: string;
   ocrPreferTextFastPath: boolean;
   liveWatchEnabled: boolean;
   liveWatchIntervalMs: number;

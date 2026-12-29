@@ -7,6 +7,7 @@
   import { applyAnswerDelta, mergeBackendChats, upsertAnswerInit } from './lib/chatSync';
   import type { MacosPermissionsStatus } from './lib/platform';
   import { checkAiReadiness, checkVoiceReadiness } from './lib/readiness';
+  import { EMPTY_REPLY, applyReplyCard, type ReplyState } from './lib/replyCard';
   import { createSingleFlight } from './lib/singleFlight';
   import type {
     AppSettings,
@@ -86,6 +87,7 @@
   let panicWipeTick = $state(0);
   let githubStats = $state<GitHubRepoStats | null>(null);
   let liveTranscript = $state<TranscriptLine | null>(null);
+  let reply = $state<ReplyState>(EMPTY_REPLY);
   let fileDragActive = $state(false);
   let dropFeedback = $state<string | null>(null);
   let collapsePopoversTick = $state(0);
@@ -419,6 +421,9 @@
       hud.onTranscriptLine((line) => {
         liveTranscript = line;
       }),
+      hud.onReplyCard((event) => {
+        reply = applyReplyCard(reply, event);
+      }),
       hud.onShortcutSnap(() => {
         if (surface === 'pill') {
           void handleSnapAction();
@@ -431,6 +436,7 @@
       }),
       hud.onPanicWipe(() => {
         liveTranscript = null;
+        reply = { ...EMPTY_REPLY, seq: reply.seq };
         listening = false;
         answerOpen = false;
         activeIndex = 0;
@@ -625,6 +631,7 @@
     {entries}
     {activeIndex}
     {liveTranscript}
+    {reply}
     {listening}
     {voiceBlockedReason}
     {aiBlockedReason}
@@ -693,6 +700,7 @@
     onInstallUpdate={() => void hud.installAppUpdate().then((st) => (updateState = st)).catch(() => {})}
     onCancelUpdate={() => void hud.cancelAppUpdate().then((st) => (updateState = st)).catch(() => {})}
     onListModels={(provider, key, baseUrl) => hud.listProviderModels(provider, key, baseUrl)}
+    onCheckKb={(dir) => hud.getSalesKbStatus(dir)}
     onSave={saveSettings}
     onSaveKey={(provider, key) =>
       void hud.setProviderApiKey(provider, key).then((keys) => (apiKeysConfigured = keys))}

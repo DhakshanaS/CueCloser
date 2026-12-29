@@ -23,6 +23,7 @@ pub enum CardKind {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReplyCard {
+    #[serde(rename = "kind")]
     pub card: CardKind,
     pub bullets: Vec<String>,
     pub sources: Vec<String>,
@@ -32,7 +33,8 @@ pub struct ReplyCard {
 
 #[derive(Deserialize)]
 struct RawCard {
-    card: CardKind,
+    #[serde(default)]
+    card: Value,
     bullets: Vec<String>,
     #[serde(default)]
     sources: Vec<String>,
@@ -60,6 +62,8 @@ pub fn system_prompt(kb: &KnowledgeBase) -> String {
          below, so pick the one stage that fits and use that stage's inputs.\n\
          - Reply with one JSON object and nothing else, for example: \
          {\"card\":\"next_q\",\"bullets\":[\"...\",\"...\",\"...\"],\"sources\":[\"shared/offerings.md\"]}\n\
+         - `card` is one of: answer, pricing, objection, next_q. `bullets` holds exactly 3 texts \
+         of at most 12 words each.\n\
          - Write every price, percentage and count in digits, and copy prices exactly with \
          their currency and billing period. Never calculate a new price.\n\
          - `sources` holds file paths from the KB folder, and `shared/pricing.yaml#<id>` for prices.\n\
@@ -117,6 +121,8 @@ pub fn build(raw: &str, kb: &KnowledgeBase, transcript: &str) -> Result<ReplyCar
         ));
     }
 
+    // The kind is only the label on the card, so a wrong one must not cost the bullets.
+    let kind = serde_json::from_value(parsed.card).unwrap_or(CardKind::Answer);
     let known = kb.known_numbers(transcript);
     let mut sources: Vec<String> = Vec::new();
     let mut blocked = Vec::new();
@@ -145,7 +151,7 @@ pub fn build(raw: &str, kb: &KnowledgeBase, transcript: &str) -> Result<ReplyCar
         }
     }
     Ok(ReplyCard {
-        card: parsed.card,
+        card: kind,
         bullets,
         sources: unique,
         blocked,
@@ -200,10 +206,11 @@ mod tests {
         for raw in [
             "Sorry, I can't.",
             r#"{"card":"pricing","bullets":["one","two"],"sources":[]}"#,
-            r#"{"card":"poem","bullets":["a","b","c"],"sources":[]}"#,
         ] {
             assert!(build(raw, &kb, "").is_err(), "{raw}");
         }
+        let odd = r#"{"card":"pro_price","bullets":["a","b","c"],"sources":[]}"#;
+        assert_eq!(build(odd, &kb, "").unwrap().card, CardKind::Answer);
     }
 
     #[test]

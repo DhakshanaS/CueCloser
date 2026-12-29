@@ -3,8 +3,8 @@
 A real-time, invisible desktop assistant for live client calls, built on a fork of
 [OpenCluely V2](https://github.com/TechyCSR/OpenCluely) (Tauri v2 + Rust + Svelte 5, Windows).
 It listens to the call on your PC, tags the speaker loopback as **Client** and your mic as
-**Me**, and (from Phase 3) flashes 3-bullet reply cards grounded in your own knowledge base
-when the client stops talking. The overlay stays hidden from screen share
+**Me**, and shows 3-bullet reply cards grounded in your own knowledge base when the client
+stops talking. The overlay stays hidden from screen share
 (`WDA_EXCLUDEFROMCAPTURE`).
 
 ## Status
@@ -13,9 +13,9 @@ when the client stops talking. The overlay stays hidden from screen share
 |---|---|---|
 | 0 | Fork, branch `sales-copilot`, upstream remote | Done |
 | 1 | `StreamingAsr` trait, TinyASR engine, per-speaker lanes, turn detection, whisper.cpp and Ollama removed | Done |
-| 2 | Moonshine Streaming engine (C library + ONNX Runtime) | Next |
-| 3 | Auto-fire reply request on client turn end, debounce, cancellation | |
-| 4 | ICM knowledge base loader, `pricing.yaml` validator, Anthropic / DeepSeek / Claude Code backends | |
+| 2 | Moonshine Streaming engine (C library + ONNX Runtime) | On hold until TinyASR accuracy is judged |
+| 3 | Auto-fire reply request on client turn end, debounce, cancellation | Built, not yet tried on a call |
+| 4 | ICM knowledge base loader, `pricing.yaml` validator, Anthropic / DeepSeek / Claude Code backends | Built, not yet tried on a call |
 | 5 | Overlay: live captions + reply cards only (interview UI removed) | |
 | 6 | Evaluation on role-play calls | |
 
@@ -64,6 +64,27 @@ $env:SALESCOPILOT_TEST_WAV="C:\path\to\clip-16k-mono.wav"
 cd src-tauri; cargo test --release --lib real_model -- --ignored --nocapture
 ```
 
+## Reply cards (Phases 3 and 4)
+
+- `src-tauri/src/copilot/auto_reply.rs`: a client turn end waits 500 ms (longer while the client
+  still speaks, at most 3 s), then sends one request. A new client turn cancels it and asks again
+  with both turns. Turns such as "okay" don't fire. Stop and panic wipe cancel everything. Off
+  switch: **Settings -> Audio & Speech -> Reply Cards**.
+- Only the streaming engine (TinyASR) sends turn ends, and the client is heard only with the
+  audio source **Both** or **Computer Speaker Only**.
+- `copilot/kb.rs`: reads the whole `sales-kb/` folder again for each card and leaves out lines
+  that still say `[fill in`. **Check** in Settings lists what is missing.
+- `copilot/pricing.rs`: validates `pricing.yaml` and checks every number in every bullet. A price
+  must match a package, its currency and its billing period. A bullet that fails is replaced with
+  an offer to confirm, never shown.
+- `copilot/card.rs`: the prompt and the JSON card. The window gets it as a `copilot:card` event.
+- Backends: any active route in **Settings -> AI Models**. DeepSeek runs with thinking off.
+  Claude Code runs `claude --print` with your own sign-in and no tools; it is slower than an API key.
+- Every AI request is logged in `%LOCALAPPDATA%\dev.opencluely.app\logs\opencluely.log` with
+  provider, model, HTTP status and request id, never the key. Gemini Live audio sessions are not.
+
+Real card through Claude Code: `cargo test --lib live_card -- --ignored --nocapture`
+
 ## Knowledge base
 
 `sales-kb/` follows ICM. Fill it in using `sales-kb/README.md`. Every price lives in
@@ -79,6 +100,7 @@ cd src-tauri; cargo test --release --lib real_model -- --ignored --nocapture
 
 ## Privacy
 
-Speech recognition runs on your PC. Reply cards (Phase 4) send the last ~90 s of transcript
-and the matching KB excerpts to the AI provider you choose; nothing is stored by default.
+Speech recognition runs on your PC. Reply cards send the last 90 s of transcript and the whole
+knowledge base (except `README.md` and `setup/`) to the AI provider you choose. Cards and
+transcripts are not saved.
 Check whether your jurisdiction or client contracts require notice before transcribing calls.

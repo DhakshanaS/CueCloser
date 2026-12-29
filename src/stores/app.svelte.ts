@@ -11,10 +11,12 @@ import type {
   ChatStorePayload,
   GitHubRepoStats,
   HudVisibilitySnapshot,
+  KbStatus,
   LlmProviderId,
   LogEntry,
   ModelDownloadProgress,
   ProviderRoute,
+  ReplyCardEvent,
   RouteTestReport,
   StealthStatus,
   StreamDelta,
@@ -45,6 +47,8 @@ export const defaultSettings: AppSettings = {
   vadSilenceMs: 400,
   asrBiasTerms: [],
   liveCaptions: true,
+  autoReply: true,
+  salesKbDir: '',
   ocrPreferTextFastPath: true,
   liveWatchEnabled: false,
   liveWatchIntervalMs: 2500,
@@ -315,7 +319,13 @@ export function createHudClient() {
     onTranscriptLine(cb: (line: TranscriptLine) => void) {
       return listen<TranscriptLine>('hud:transcript-line', (e) => cb(e.payload));
     },
-    /** A speaker finished a turn (fires reply cards in Phase 3). */
+    async getSalesKbStatus(dir: string): Promise<KbStatus> {
+      return invoke<KbStatus>('get_sales_kb_status', { dir });
+    },
+    onReplyCard(cb: (event: ReplyCardEvent) => void) {
+      return listen<ReplyCardEvent>('copilot:card', (e) => cb(e.payload));
+    },
+    /** A speaker finished a turn. The backend fires the reply card itself. */
     onTurnEnd(cb: (turn: TurnEndEvent) => void) {
       return listen<TurnEndEvent>('copilot:turn-end', (e) => cb(e.payload));
     },
