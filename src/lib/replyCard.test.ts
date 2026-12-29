@@ -28,7 +28,6 @@ function cardText(reply: ReplyState): string | null {
       settings: structuredClone(defaultSettings),
       entries: [],
       activeIndex: 0,
-      liveTranscript: null,
       reply,
       onChangeIndex: vi.fn(),
       onSubmitFollowUp: vi.fn(),

@@ -3,22 +3,24 @@ import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defaultSettings } from '../stores/app.svelte';
 import AnswerDeck from '../windows/AnswerDeck.svelte';
-import type { TranscriptLine } from './types';
+import type { AudioSourceMode, TranscriptLine } from './types';
 
 let cleanup = () => {};
 afterEach(() => cleanup());
 
-function show(props: { pending?: string; liveTranscript?: TranscriptLine; listening?: boolean } = {}) {
+function show(
+  props: { pending?: string; liveClient?: TranscriptLine; liveMe?: TranscriptLine; listening?: boolean } = {},
+  audioSourceMode: AudioSourceMode = 'dual'
+) {
   const target = document.createElement('div');
   document.body.appendChild(target);
   const onAnswerIt = vi.fn();
   const instance = mount(AnswerDeck, {
     target,
     props: {
-      settings: structuredClone(defaultSettings),
+      settings: { ...structuredClone(defaultSettings), audioSourceMode },
       entries: [],
       activeIndex: 0,
-      liveTranscript: null,
       onAnswerIt,
       onChangeIndex: vi.fn(),
       onSubmitFollowUp: vi.fn(),
@@ -35,7 +37,8 @@ function show(props: { pending?: string; liveTranscript?: TranscriptLine; listen
     target.remove();
   };
   const row = target.querySelector('[data-testid="client-words"]')!;
-  return { text: row.textContent ?? '', button: row.querySelector('button')!, onAnswerIt };
+  const mine = target.querySelector('[data-testid="my-words"]')?.textContent ?? '';
+  return { all: target.textContent ?? '', mine, text: row.textContent ?? '', button: row.querySelector('button')!, onAnswerIt };
 }
 
 const line = (speaker: 'me' | 'client', text: string, isFinal: boolean): TranscriptLine => ({
@@ -55,17 +58,27 @@ describe('the client words and Answer it', () => {
   });
 
   it('adds the sentence that is being said to the collected words', () => {
-    const live = show({ pending: 'We have 12 recruiters.', liveTranscript: line('client', 'what does', false) });
+    const live = show({ pending: 'We have 12 recruiters.', liveClient: line('client', 'what does', false) });
     expect(live.text).toContain('We have 12 recruiters. what does');
     cleanup();
     // The finished sentence is already in the collected words.
-    const done = show({ pending: 'What does it cost?', liveTranscript: line('client', 'What does it cost?', true) });
+    const done = show({ pending: 'What does it cost?', liveClient: line('client', 'What does it cost?', true) });
     expect(done.text.match(/What does it cost/g)).toHaveLength(1);
   });
 
-  it('keeps the client words while I speak', () => {
-    const ui = show({ pending: 'Is it safe?', liveTranscript: line('me', 'Let me see', false) });
-    expect(ui.text).toContain('Is it safe?');
-    expect(ui.text).not.toContain('Let me see');
+  it('shows the live words of both speakers at the same time', () => {
+    const ui = show({
+      pending: 'Is it safe?',
+      liveClient: line('client', 'and who', false),
+      liveMe: line('me', 'Let me see', false),
+    });
+    expect(ui.text).toContain('Is it safe? and who');
+    expect(ui.mine).toContain('Let me see');
+  });
+
+  it('says that the client is not heard with the microphone only', () => {
+    expect(show({ listening: true }, 'mic').all).toContain('The client is not heard');
+    cleanup();
+    expect(show({ listening: true }, 'loopback').all).not.toContain('The client is not heard');
   });
 });

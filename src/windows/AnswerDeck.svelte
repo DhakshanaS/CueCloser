@@ -31,7 +31,9 @@
     activeSessionId?: string;
     entries: AnswerEntry[];
     activeIndex: number;
-    liveTranscript: TranscriptLine | null;
+    /** The newest line of each speaker. */
+    liveClient?: TranscriptLine | null;
+    liveMe?: TranscriptLine | null;
     reply?: ReplyState;
     /** The row that picks the client of the call. */
     clientBar?: Snippet;
@@ -67,7 +69,8 @@
     activeSessionId = '',
     entries,
     activeIndex,
-    liveTranscript,
+    liveClient = null,
+    liveMe = null,
     reply = EMPTY_REPLY,
     clientBar,
     listening = false,
@@ -149,11 +152,9 @@
 
   // The sentence that is being said now is added until the backend counts it as finished.
   const clientWords = $derived(
-    liveTranscript?.speaker === 'client' && !liveTranscript.isFinal
-      ? `${pending} ${liveTranscript.text}`.trim()
-      : pending
+    liveClient && !liveClient.isFinal ? `${pending} ${liveClient.text}`.trim() : pending
   );
-  const myWords = $derived(!clientWords && liveTranscript?.speaker === 'me' ? liveTranscript.text : '');
+  const clientNotHeard = $derived(listening && settings.audioSourceMode === 'mic');
 
   // Keep the newest words in view.
   $effect(() => {
@@ -163,8 +164,8 @@
 
   // Append finalized microphone speech into the chat input box for effortless voice follow-ups.
   $effect(() => {
-    const line = liveTranscript;
-    if (!line || !line.isFinal || line.speaker !== 'me') return;
+    const line = liveMe;
+    if (!line || !line.isFinal) return;
     if (line.id === lastDictatedId) return;
     lastDictatedId = line.id;
     const spoken = line.text.trim();
@@ -420,16 +421,15 @@
       class="px-3 py-2 border-b border-white/10 bg-cyan-950/30 flex items-center gap-3 shrink-0"
     >
       <span class="self-start mt-0.5 font-mono uppercase text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-200 shrink-0 {listening ? 'led-pulse' : ''}">
-        {myWords ? 'Me' : 'Client'}
+        Client
       </span>
       <div
         bind:this={wordsBox}
-        class="flex-1 min-w-0 max-h-24 overflow-y-auto hud-scroll text-[12px] leading-relaxed select-text {clientWords || myWords
+        class="flex-1 min-w-0 max-h-24 overflow-y-auto hud-scroll text-[12px] leading-relaxed select-text {clientWords
           ? 'text-slate-100'
           : 'text-slate-400'}"
       >
         {clientWords ||
-          myWords ||
           (listening
             ? 'Listening. The client\'s words collect here until you click Answer it.'
             : 'Start listening to collect what the client says.')}
@@ -447,6 +447,20 @@
         Answer it
       </button>
     </div>
+    {#if clientNotHeard}
+      <p role="status" class="px-3 py-1 border-b border-white/10 bg-amber-500/10 text-[11px] text-amber-200 shrink-0">
+        The client is not heard: MIC listens only to you. Click MIC in the toolbar to change it to DUAL or SYS.
+      </p>
+    {/if}
+    {#if liveMe}
+      <div data-testid="my-words" class="px-3 py-1 border-b border-white/10 text-[11px] flex items-center gap-3 shrink-0">
+        <span class="font-mono uppercase text-[10px] px-1.5 py-0.5 rounded bg-white/10 text-slate-300 shrink-0">Me</span>
+        <!-- The RTL box cuts the start, so the newest words stay in view. <bdi> keeps the text LTR. -->
+        <span class="flex-1 min-w-0 truncate text-slate-400" style="direction: rtl; text-align: left;" title={liveMe.text}>
+          <bdi>{liveMe.text}</bdi>
+        </span>
+      </div>
+    {/if}
 
     <!-- Reply card for the client's words. The old card stays, dimmed, until the next is ready. -->
     {#if reply.card || reply.loading || reply.error}

@@ -85,7 +85,9 @@
   let focusFollowupTick = $state(0);
   let panicWipeTick = $state(0);
   let githubStats = $state<GitHubRepoStats | null>(null);
-  let liveTranscript = $state<TranscriptLine | null>(null);
+  /** The newest line of each speaker. Both can speak at once, so they never share one. */
+  let liveClient = $state<TranscriptLine | null>(null);
+  let liveMe = $state<TranscriptLine | null>(null);
   let reply = $state<ReplyState>(EMPTY_REPLY);
   /** What the client said since the last answer. */
   let pending = $state('');
@@ -361,6 +363,10 @@
         apiKeysConfigured = keys;
       }),
       hud.onListeningChanged((nextListening) => {
+        if (nextListening) {
+          liveClient = null;
+          liveMe = null;
+        }
         listening = nextListening;
       }),
       hud.onAudioError((msg) => {
@@ -423,7 +429,8 @@
         applyDelta(delta);
       }),
       hud.onTranscriptLine((line) => {
-        liveTranscript = line;
+        if (line.speaker === 'client') liveClient = line;
+        else liveMe = line;
       }),
       hud.onReplyCard((event) => {
         reply = applyReplyCard(reply, event);
@@ -445,7 +452,8 @@
         }
       }),
       hud.onPanicWipe(() => {
-        liveTranscript = null;
+        liveClient = null;
+        liveMe = null;
         reply = { ...EMPTY_REPLY, seq: reply.seq };
         callNotes = null;
         listening = false;
@@ -615,7 +623,8 @@
     activeSessionId={activeChatId}
     {entries}
     {activeIndex}
-    {liveTranscript}
+    {liveClient}
+    {liveMe}
     {reply}
     {listening}
     {voiceBlockedReason}

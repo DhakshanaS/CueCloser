@@ -424,7 +424,10 @@ mod tests {
                         println!("  {:.1}s ERROR {message}", started.elapsed().as_secs_f32());
                         sink.lock().unwrap().push(message);
                     }
-                    WorkerOutput::Caption { .. } => {}
+                    WorkerOutput::Caption { speaker, text } => {
+                        let at = started.elapsed().as_secs_f32();
+                        println!("  {at:.1}s {speaker:?} live: {text}");
+                    }
                 }),
             );
             for (i, chunk) in audio.chunks(160).enumerate() {
