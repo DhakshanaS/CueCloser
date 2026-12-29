@@ -68,7 +68,8 @@ cd src-tauri; cargo test --release --lib real_model -- --ignored --nocapture
 
 - `src-tauri/src/copilot/auto_reply.rs`: a client turn end waits 500 ms (longer while the client
   still speaks, at most 3 s), then sends one request. A new client turn cancels it and asks again
-  with both turns. Turns such as "okay" don't fire. Stop and panic wipe cancel everything. Off
+  with both turns. When the client talks without a break, a request goes out after 3 s anyway and
+  may finish; the next card covers what came after. Turns such as "okay" don't fire. Stop and panic wipe cancel everything. Off
   switch: **Settings -> Audio & Speech -> Reply Cards**.
 - Only the streaming engine (TinyASR) sends turn ends, and the client is heard only with the
   audio source **Both** or **Computer Speaker Only**.

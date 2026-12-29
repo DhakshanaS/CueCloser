@@ -52,12 +52,17 @@ impl AsrEngine for TinyAsrEngine {
             ..tinyasr::Options::default()
         };
         let session = tinyasr::Session::new(&self.models, lang, options)?;
-        Ok(Box::new(TinyAsrSession { session }))
+        Ok(Box::new(TinyAsrSession {
+            session,
+            reported_until_s: 0.0,
+        }))
     }
 }
 
 struct TinyAsrSession<'m> {
     session: tinyasr::Session<'m>,
+    /// Words up to here belong to turns that were already reported.
+    reported_until_s: f32,
 }
 
 fn words_text(words: &[tinyasr::Word]) -> String {
@@ -79,18 +84,24 @@ fn last_end(words: &[tinyasr::Word]) -> Option<f32> {
     words.last().map(|w| w.end)
 }
 
-/// Maps tinyasr events onto engine-neutral ones.
-fn map_events(events: Vec<tinyasr::Event>) -> Vec<AsrEvent> {
+/// Maps tinyasr events onto engine-neutral ones, without words from before `reported_until_s`.
+fn map_events(events: Vec<tinyasr::Event>, reported_until_s: f32) -> Vec<AsrEvent> {
+    // A word's times move a little between passes, so its middle decides.
+    let is_new = |w: &tinyasr::Word| (w.start + w.end) / 2.0 > reported_until_s;
     events
         .into_iter()
         .filter_map(|e| match e {
-            tinyasr::Event::Commit(words) => Some(AsrEvent::Commit {
-                text: words_text(&words),
-                end_s: last_end(&words),
-            }),
+            tinyasr::Event::Commit(mut words) => {
+                words.retain(is_new);
+                Some(AsrEvent::Commit {
+                    text: words_text(&words),
+                    end_s: last_end(&words),
+                })
+            }
             tinyasr::Event::Partial { open, tail } => {
                 let mut all = open;
                 all.extend(tail);
+                all.retain(is_new);
                 Some(AsrEvent::Partial {
                     text: words_text(&all),
                     end_s: last_end(&all),
@@ -105,11 +116,15 @@ fn map_events(events: Vec<tinyasr::Event>) -> Vec<AsrEvent> {
 
 impl StreamingAsr for TinyAsrSession<'_> {
     fn push(&mut self, pcm_16k: &[f32]) -> Vec<AsrEvent> {
-        map_events(self.session.push(pcm_16k))
+        map_events(self.session.push(pcm_16k), self.reported_until_s)
     }
 
     fn finish(&mut self) -> Vec<AsrEvent> {
-        map_events(self.session.finish())
+        map_events(self.session.finish(), self.reported_until_s)
+    }
+
+    fn turn_reported_until(&mut self, end_s: f32) {
+        self.reported_until_s = self.reported_until_s.max(end_s);
     }
 
     fn set_bias_terms(&mut self, terms: &[String]) {
@@ -137,15 +152,18 @@ mod tests {
 
     #[test]
     fn events_map_to_text_with_end_times() {
-        let out = map_events(vec![
-            tinyasr::Event::Commit(vec![w("Hello,", 0.5, false), w("there.", 0.9, false)]),
-            tinyasr::Event::Partial {
-                open: vec![w("what", 1.4, false)],
-                tail: vec![w("is", 1.6, false), w("\n", 1.6, true)],
-            },
-            tinyasr::Event::Eou { at: 1.7, p: 0.8 },
-            tinyasr::Event::Replace(vec![]),
-        ]);
+        let out = map_events(
+            vec![
+                tinyasr::Event::Commit(vec![w("Hello,", 0.5, false), w("there.", 0.9, false)]),
+                tinyasr::Event::Partial {
+                    open: vec![w("what", 1.4, false)],
+                    tail: vec![w("is", 1.6, false), w("\n", 1.6, true)],
+                },
+                tinyasr::Event::Eou { at: 1.7, p: 0.8 },
+                tinyasr::Event::Replace(vec![]),
+            ],
+            0.0,
+        );
         assert_eq!(
             out,
             vec![
@@ -158,6 +176,33 @@ mod tests {
                     end_s: Some(1.6)
                 },
                 AsrEvent::EndOfTurn { p: 0.8 },
+            ]
+        );
+    }
+
+    #[test]
+    fn words_of_a_reported_turn_do_not_come_back() {
+        let out = map_events(
+            vec![
+                tinyasr::Event::Commit(vec![w("What", 0.5, false), w("cost?", 1.0, false)]),
+                tinyasr::Event::Partial {
+                    open: vec![w("cost?", 1.02, false), w("And", 1.5, false)],
+                    tail: vec![],
+                },
+            ],
+            1.0,
+        );
+        assert_eq!(
+            out,
+            vec![
+                AsrEvent::Commit {
+                    text: String::new(),
+                    end_s: None
+                },
+                AsrEvent::Partial {
+                    text: "And".into(),
+                    end_s: Some(1.5)
+                },
             ]
         );
     }
@@ -185,7 +230,14 @@ mod tests {
         use super::super::{TurnConfig, TurnOutput, TurnTracker};
         let models = std::env::var("SALESCOPILOT_TEST_MODELS").expect("SALESCOPILOT_TEST_MODELS");
         let wav = std::env::var("SALESCOPILOT_TEST_WAV").expect("SALESCOPILOT_TEST_WAV");
-        let engine = TinyAsrEngine::load(std::path::Path::new(&models), 2).expect("load");
+        let number = |name: &str, or: usize| {
+            std::env::var(name)
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(or)
+        };
+        let threads = number("SALESCOPILOT_TEST_THREADS", 2);
+        let engine = TinyAsrEngine::load(std::path::Path::new(&models), threads).expect("load");
         println!("languages: {:?}", engine.languages());
         let mut session = engine.new_session("en").expect("session");
         session.set_bias_terms(&["annual billing".to_string()]);
@@ -211,6 +263,7 @@ mod tests {
                     let at = (i + 1) as f32 * 0.01;
                     println!("turn end at {at:.2}s audio (p={confidence:.2}): {text}");
                     turns.push(text);
+                    session.turn_reported_until(tracker.reported_until_s());
                 }
             }
         }
@@ -224,7 +277,8 @@ mod tests {
             started.elapsed().as_secs_f32(),
             secs / started.elapsed().as_secs_f32()
         );
-        assert_eq!(turns.len(), 2, "{turns:?}");
+        let expected = number("SALESCOPILOT_TEST_TURNS", 2);
+        assert_eq!(turns.len(), expected, "{turns:?}");
     }
 
     #[test]

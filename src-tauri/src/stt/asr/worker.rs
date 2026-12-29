@@ -7,10 +7,12 @@ use super::{
 };
 use crate::config::settings::SttEngineMode;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
+use tracing::warn;
 
 /// What the worker reports to the app.
 #[derive(Debug, Clone, PartialEq)]
@@ -69,10 +71,40 @@ const POLL: Duration = Duration::from_millis(50);
 /// At most this much silence is filled in one go.
 const MAX_FILL_SAMPLES: usize = ASR_SAMPLE_RATE as usize;
 
-/// The running lanes. Dropping it without `stop` detaches the threads; they end when their
-/// channel closes.
+/// More waiting audio than this means recognition is too slow for this PC. The lane then skips
+/// to the newest sound, because a late caption or card is worse than a gap.
+const MAX_BACKLOG_SAMPLES: usize = 6 * ASR_SAMPLE_RATE as usize;
+const KEEP_BACKLOG_SAMPLES: usize = ASR_SAMPLE_RATE as usize;
+/// After a stop, waiting audio gets this long to become the last turn.
+const STOP_DRAIN: Duration = Duration::from_secs(2);
+const SLOW_WARNING_EVERY: Duration = Duration::from_secs(30);
+
+/// State that `Lanes` shares with its threads.
+#[derive(Default)]
+struct Control {
+    stopped_at: OnceLock<Instant>,
+    /// Set when nobody wants more output (panic wipe).
+    abandoned: AtomicBool,
+}
+
+struct Lane {
+    speaker: Speaker,
+    tx: mpsc::Sender<LaneMsg>,
+    /// Samples sent to the lane that it has not read yet.
+    waiting: Arc<AtomicUsize>,
+    handle: JoinHandle<()>,
+}
+
+/// The running lanes. Dropping it without `stop` ends the threads without more output.
 pub struct Lanes {
-    lanes: Vec<(Speaker, mpsc::Sender<LaneMsg>, JoinHandle<()>)>,
+    lanes: Vec<Lane>,
+    control: Arc<Control>,
+}
+
+impl Drop for Lanes {
+    fn drop(&mut self) {
+        self.control.abandoned.store(true, Ordering::Release);
+    }
 }
 
 impl Lanes {
@@ -82,6 +114,7 @@ impl Lanes {
         config: WorkerConfig,
         emit: Emit,
     ) -> Self {
+        let control = Arc::new(Control::default());
         let lanes = speakers
             .iter()
             .map(|&speaker| {
@@ -89,30 +122,40 @@ impl Lanes {
                 let engine = Arc::clone(&engine);
                 let config = config.clone();
                 let emit = Arc::clone(&emit);
+                let control = Arc::clone(&control);
+                let waiting = Arc::new(AtomicUsize::new(0));
+                let unread = Arc::clone(&waiting);
                 let handle = std::thread::Builder::new()
                     .name(format!("asr-{}", speaker.label().to_ascii_lowercase()))
-                    .spawn(move || run_lane(engine, speaker, config, rx, emit))
+                    .spawn(move || run_lane(engine, speaker, config, rx, &unread, &control, emit))
                     .expect("failed spawning ASR lane thread");
-                (speaker, tx, handle)
+                Lane {
+                    speaker,
+                    tx,
+                    waiting,
+                    handle,
+                }
             })
             .collect();
-        Self { lanes }
+        Self { lanes, control }
     }
 
     /// Sends captured audio to the lane for `speaker`.
     pub fn push(&self, speaker: Speaker, samples: Vec<f32>) {
-        if let Some((_, tx, _)) = self.lanes.iter().find(|(s, _, _)| *s == speaker) {
-            let _ = tx.send(LaneMsg::Audio(samples));
+        if let Some(lane) = self.lanes.iter().find(|lane| lane.speaker == speaker) {
+            lane.waiting.fetch_add(samples.len(), Ordering::AcqRel);
+            let _ = lane.tx.send(LaneMsg::Audio(samples));
         }
     }
 
     /// Ends every lane: open turns are flushed as final turns. Blocks until the threads end.
-    pub fn stop(self) {
-        for (_, tx, _) in &self.lanes {
-            let _ = tx.send(LaneMsg::Stop);
+    pub fn stop(mut self) {
+        let _ = self.control.stopped_at.set(Instant::now());
+        for lane in &self.lanes {
+            let _ = lane.tx.send(LaneMsg::Stop);
         }
-        for (_, _, handle) in self.lanes {
-            let _ = handle.join();
+        for lane in std::mem::take(&mut self.lanes) {
+            let _ = lane.handle.join();
         }
     }
 }
@@ -130,11 +173,31 @@ fn emit_outputs(emit: &Emit, speaker: Speaker, outputs: Vec<TurnOutput>) {
     }
 }
 
+fn feed(
+    session: &mut dyn StreamingAsr,
+    tracker: &mut TurnTracker,
+    emit: &Emit,
+    speaker: Speaker,
+    samples: &[f32],
+) {
+    let events = session.push(samples);
+    let outputs = tracker.on_audio(samples.len(), events);
+    if outputs
+        .iter()
+        .any(|out| matches!(out, TurnOutput::TurnEnd { .. }))
+    {
+        session.turn_reported_until(tracker.reported_until_s());
+    }
+    emit_outputs(emit, speaker, outputs);
+}
+
 fn run_lane(
     engine: Arc<dyn AsrEngine>,
     speaker: Speaker,
     config: WorkerConfig,
     rx: mpsc::Receiver<LaneMsg>,
+    waiting: &AtomicUsize,
+    control: &Control,
     emit: Emit,
 ) {
     let mut session: Box<dyn StreamingAsr + '_> = match engine.new_session(&config.lang) {
@@ -149,13 +212,46 @@ fn run_lane(
     }
     let mut tracker = TurnTracker::new(config.turn);
     let mut last_audio = Instant::now();
+    let mut skipping = false;
+    let mut skipped = 0usize;
+    let mut last_warning: Option<Instant> = None;
 
     loop {
+        if control.abandoned.load(Ordering::Acquire) {
+            return;
+        }
         match rx.recv_timeout(POLL) {
             Ok(LaneMsg::Audio(samples)) => {
                 last_audio = Instant::now();
-                let events = session.push(&samples);
-                emit_outputs(&emit, speaker, tracker.on_audio(samples.len(), events));
+                let left = waiting.fetch_sub(samples.len(), Ordering::AcqRel) - samples.len();
+                if control
+                    .stopped_at
+                    .get()
+                    .is_some_and(|at| at.elapsed() > STOP_DRAIN)
+                {
+                    continue;
+                }
+                skipping = left > MAX_BACKLOG_SAMPLES || (skipping && left > KEEP_BACKLOG_SAMPLES);
+                if skipping {
+                    skipped += samples.len();
+                    continue;
+                }
+                if skipped > 0 {
+                    let seconds = skipped as f32 / ASR_SAMPLE_RATE as f32;
+                    warn!(
+                        ?speaker,
+                        seconds, "speech recognition fell behind, audio skipped"
+                    );
+                    if last_warning.is_none_or(|at| at.elapsed() > SLOW_WARNING_EVERY) {
+                        last_warning = Some(Instant::now());
+                        let message = format!(
+                            "speech recognition is too slow on this PC, skipped {seconds:.0} s of sound"
+                        );
+                        emit(WorkerOutput::Error { speaker, message });
+                    }
+                    skipped = 0;
+                }
+                feed(&mut *session, &mut tracker, &emit, speaker, &samples);
             }
             Ok(LaneMsg::Stop) | Err(RecvTimeoutError::Disconnected) => break,
             Err(RecvTimeoutError::Timeout) => {}
@@ -166,8 +262,7 @@ fn run_lane(
                 ((quiet.as_secs_f64() * f64::from(ASR_SAMPLE_RATE)) as usize).min(MAX_FILL_SAMPLES);
             let silence = vec![0.0f32; n];
             last_audio = Instant::now();
-            let events = session.push(&silence);
-            emit_outputs(&emit, speaker, tracker.on_audio(n, events));
+            feed(&mut *session, &mut tracker, &emit, speaker, &silence);
         }
     }
 
@@ -296,6 +391,66 @@ mod tests {
         });
         lanes.stop();
         assert!(ended);
+    }
+
+    /// Takes far longer than real time, and says how much audio it heard.
+    struct SlowEngine(Arc<AtomicUsize>);
+    struct SlowSession(Arc<AtomicUsize>);
+    impl AsrEngine for SlowEngine {
+        fn name(&self) -> &'static str {
+            "slow"
+        }
+        fn new_session<'a>(&'a self, _: &str) -> Result<Box<dyn StreamingAsr + 'a>, String> {
+            Ok(Box::new(SlowSession(Arc::clone(&self.0))))
+        }
+    }
+    impl StreamingAsr for SlowSession {
+        fn push(&mut self, pcm: &[f32]) -> Vec<AsrEvent> {
+            std::thread::sleep(Duration::from_millis(100));
+            self.0.fetch_add(pcm.len(), Ordering::AcqRel);
+            vec![AsrEvent::Partial {
+                text: "x".repeat(self.0.load(Ordering::Acquire) / 1600),
+                end_s: None,
+            }]
+        }
+        fn finish(&mut self) -> Vec<AsrEvent> {
+            vec![]
+        }
+    }
+
+    #[test]
+    fn a_slow_engine_skips_old_audio_and_says_so() {
+        let (emit, seen) = collect();
+        let heard = Arc::new(AtomicUsize::new(0));
+        let engine = Arc::new(SlowEngine(Arc::clone(&heard)));
+        let lanes = Lanes::start(engine, &[Speaker::Client], config(), emit);
+        for _ in 0..200 {
+            lanes.push(Speaker::Client, vec![0.3; 1600]); // 20 s in all
+        }
+        lanes.stop();
+        assert!(heard.load(Ordering::Acquire) < 3 * 16_000);
+        let seen = seen.lock().unwrap();
+        assert!(
+            seen.iter().any(
+                |o| matches!(o, WorkerOutput::Error { message, .. } if message.contains("slow"))
+            )
+        );
+    }
+
+    #[test]
+    fn dropped_lanes_say_nothing_more() {
+        let (emit, seen) = collect();
+        let engine = Arc::new(SlowEngine(Arc::default()));
+        let lanes = Lanes::start(engine, &[Speaker::Client], config(), emit);
+        for _ in 0..30 {
+            lanes.push(Speaker::Client, vec![0.3; 1600]);
+        }
+        drop(lanes);
+        std::thread::sleep(Duration::from_millis(250));
+        let count = seen.lock().unwrap().len();
+        std::thread::sleep(Duration::from_millis(400));
+        assert_eq!(seen.lock().unwrap().len(), count);
+        assert!(count <= 2, "{count}");
     }
 
     #[test]

@@ -4,6 +4,7 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedSender;
 use tracing::{info, warn};
 use wasapi::{
@@ -50,7 +51,10 @@ impl WindowsAudioCapture {
     ) -> JoinHandle<()> {
         thread::spawn(move || {
             let _ = initialize_mta();
-            if let Err(err) = run_wasapi_loop(source, &stop, &tx) {
+            let result = keep_running(&stop, RECONNECT_PAUSE, |started| {
+                run_wasapi_loop(source, &stop, &tx, started)
+            });
+            if let Err(err) = result {
                 warn!(?source, error = %err, "WASAPI audio stream stopped");
                 if let Some(ref etx) = err_tx {
                     let _ = etx.send((source, err));
@@ -58,6 +62,39 @@ impl WindowsAudioCapture {
             }
             deinitialize();
         })
+    }
+}
+
+const RECONNECT_PAUSE: Duration = Duration::from_millis(500);
+const RECONNECT_TRIES: u32 = 10;
+/// How often a stream looks for a new default device, such as a headset just plugged in.
+const DEVICE_CHECK_EVERY: Duration = Duration::from_secs(2);
+
+/// Runs a stream and opens it again when its device goes away or changes, so plugging in a
+/// headset does not end the call. `run` sets its flag once the stream delivers. A stream that
+/// never started fails at once.
+fn keep_running(
+    stop: &AtomicBool,
+    pause: Duration,
+    mut run: impl FnMut(&mut bool) -> Result<(), String>,
+) -> Result<(), String> {
+    let mut ever_started = false;
+    let mut failures = 0;
+    loop {
+        let mut started = false;
+        let Err(err) = run(&mut started) else {
+            return Ok(());
+        };
+        ever_started |= started;
+        failures = if started { 1 } else { failures + 1 };
+        if !ever_started || failures > RECONNECT_TRIES {
+            return Err(err);
+        }
+        warn!(error = %err, "audio stream lost, opening it again");
+        thread::sleep(pause);
+        if stop.load(Ordering::Acquire) {
+            return Ok(());
+        }
     }
 }
 
@@ -69,6 +106,7 @@ fn run_wasapi_loop(
     source: AudioSourceKind,
     stop: &AtomicBool,
     tx: &UnboundedSender<AudioChunk>,
+    started: &mut bool,
 ) -> Result<(), String> {
     let enumerator = DeviceEnumerator::new().map_err(|e| e.to_string())?;
     let device_dir = match source {
@@ -79,6 +117,7 @@ fn run_wasapi_loop(
     let device = enumerator
         .get_default_device(device_dir)
         .map_err(|e| format!("no default {device_dir} audio endpoint: {e}"))?;
+    let device_id = device.get_id().map_err(|e| e.to_string())?;
     let mut audio_client = device.get_iaudioclient().map_err(|e| e.to_string())?;
     let (def_period, _min_period) = audio_client
         .get_device_period()
@@ -137,6 +176,7 @@ fn run_wasapi_loop(
         "WASAPI stream started"
     );
 
+    let mut last_device_check = Instant::now();
     let mut queue = VecDeque::<u8>::with_capacity(16_384);
     while !stop.load(Ordering::Acquire) {
         // A timeout is normal (loopback sends no events while nothing plays), but a lost device
@@ -158,6 +198,18 @@ fn run_wasapi_loop(
         ) {
             let _ = audio_client.stop_stream();
             return Err(format!("audio device stopped ({err})"));
+        }
+        // The stream works once a read succeeds, not when it opens.
+        *started = true;
+        if last_device_check.elapsed() >= DEVICE_CHECK_EVERY {
+            last_device_check = Instant::now();
+            let current = enumerator
+                .get_default_device(device_dir)
+                .and_then(|d| d.get_id());
+            if current.is_ok_and(|id| id != device_id) {
+                let _ = audio_client.stop_stream();
+                return Err("the default device changed".to_string());
+            }
         }
         if !queue.is_empty() {
             let raw: Vec<u8> = queue.drain(..).collect();
@@ -281,6 +333,40 @@ mod tests {
         )
         .expect_err("a read error must stop the stream");
         assert!(err.contains("DEVICE_INVALIDATED"));
+    }
+
+    #[test]
+    fn a_lost_stream_is_opened_again_but_not_forever() {
+        let stop = AtomicBool::new(false);
+        let mut runs = 0;
+        let result = keep_running(&stop, Duration::ZERO, |started| {
+            runs += 1;
+            *started = runs == 1;
+            if runs == 3 {
+                Ok(())
+            } else {
+                Err("lost".to_string())
+            }
+        });
+        assert_eq!((result, runs), (Ok(()), 3));
+
+        let mut runs = 0;
+        let result = keep_running(&stop, Duration::ZERO, |started| {
+            runs += 1;
+            *started = runs == 1;
+            Err("gone".to_string())
+        });
+        assert!(result.is_err());
+        assert_eq!(runs, 1 + RECONNECT_TRIES);
+
+        // No device from the start: say so at once.
+        let mut runs = 0;
+        let result = keep_running(&stop, Duration::ZERO, |_| {
+            runs += 1;
+            Err("no device".to_string())
+        });
+        assert!(result.is_err());
+        assert_eq!(runs, 1);
     }
 
     #[test]

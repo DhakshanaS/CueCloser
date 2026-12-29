@@ -2,6 +2,9 @@
 //!
 //! A turn waits a short moment first, because people pause in the middle of a question. A new
 //! client turn stops the request that is waiting or running and asks again with both turns.
+//!
+//! When the client talks without a break, that would cancel every request. So after `MAX_WAIT`
+//! a request goes out anyway and may finish, and what was said meanwhile gets the next card.
 
 use super::card::{self, ReplyCard};
 use super::kb;
@@ -43,8 +46,17 @@ struct Inner {
     /// True from the client's turn end until its card is ready or has failed.
     busy: bool,
     fire_at: Option<Instant>,
+    /// Set by the first turn without a card, and kept while more turns join it.
     latest_fire_at: Option<Instant>,
+    /// The running request went out while the client kept talking, so new turns wait for it.
+    must_finish: bool,
+    /// How many of `unanswered` the running request holds.
+    asked: usize,
+    /// Starts the next request once the running one ends.
+    next: Option<StartNext>,
 }
+
+type StartNext = Box<dyn FnOnce(&Arc<AutoReply>, &mut Inner) + Send>;
 
 /// What one card answers.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,19 +69,21 @@ pub struct Question {
 pub struct AutoReply {
     inner: Mutex<Inner>,
     debounce: Duration,
+    max_wait: Duration,
 }
 
 impl Default for AutoReply {
     fn default() -> Self {
-        Self::with_debounce(DEBOUNCE)
+        Self::with_waits(DEBOUNCE, MAX_WAIT)
     }
 }
 
 impl AutoReply {
-    fn with_debounce(debounce: Duration) -> Self {
+    fn with_waits(debounce: Duration, max_wait: Duration) -> Self {
         Self {
             inner: Mutex::new(Inner::default()),
             debounce,
+            max_wait,
         }
     }
 
@@ -86,7 +100,8 @@ impl AutoReply {
         }
         let mut inner = self.lock();
         if let (Some(_), Some(latest)) = (inner.fire_at, inner.latest_fire_at) {
-            inner.fire_at = Some((Instant::now() + self.debounce).min(latest));
+            let later = (Instant::now() + self.debounce).min(latest);
+            inner.fire_at = inner.fire_at.max(Some(later));
         }
     }
 
@@ -94,7 +109,7 @@ impl AutoReply {
     /// runs at once, `run` after the wait.
     pub fn on_turn<S, R, Fut>(self: &Arc<Self>, speaker: Speaker, text: &str, started: S, run: R)
     where
-        S: FnOnce(u64, &str),
+        S: FnOnce(u64, &str) + Send + 'static,
         R: FnOnce(Question) -> Fut + Send + 'static,
         Fut: Future<Output = ()> + Send + 'static,
     {
@@ -113,7 +128,6 @@ impl AutoReply {
         while inner.lines.front().is_some_and(|line| !recent(line.at)) {
             inner.lines.pop_front();
         }
-        inner.unanswered.retain(|(at, _)| recent(*at));
         if is_filler(text) {
             return;
         }
@@ -125,14 +139,35 @@ impl AutoReply {
             return;
         }
 
+        inner.unanswered.push((now, text.to_string()));
+        if inner.busy && inner.must_finish {
+            inner.next = Some(Box::new(move |this, inner| {
+                this.start(inner, started, run);
+            }));
+        } else {
+            self.start(&mut inner, started, run);
+        }
+    }
+
+    /// Starts a card for all unanswered turns, instead of the one that waits or runs.
+    fn start<S, R, Fut>(self: &Arc<Self>, inner: &mut Inner, started: S, run: R)
+    where
+        S: FnOnce(u64, &str),
+        R: FnOnce(Question) -> Fut + Send + 'static,
+        Fut: Future<Output = ()> + Send + 'static,
+    {
+        let now = Instant::now();
         if let Some(task) = inner.task.take() {
             task.abort();
         }
-        inner.unanswered.push((now, text.to_string()));
+        inner
+            .unanswered
+            .retain(|(at, _)| now.duration_since(*at) <= TRANSCRIPT_WINDOW);
+        inner.must_finish = false;
         inner.seq += 1;
         inner.busy = true;
-        inner.fire_at = Some(now + self.debounce);
-        inner.latest_fire_at = Some(now + MAX_WAIT.max(self.debounce));
+        let latest = *inner.latest_fire_at.get_or_insert(now + self.max_wait);
+        inner.fire_at = Some((now + self.debounce).min(latest));
         let seq = inner.seq;
         started(seq, &inner.client_turn());
         let this = Arc::clone(self);
@@ -155,6 +190,8 @@ impl AutoReply {
                 let left = inner.fire_at?.saturating_duration_since(Instant::now());
                 if left.is_zero() {
                     inner.fire_at = None;
+                    inner.must_finish = inner.latest_fire_at.is_some_and(|at| Instant::now() >= at);
+                    inner.asked = inner.unanswered.len();
                     return Some(Question {
                         seq,
                         transcript: inner.transcript(),
@@ -168,16 +205,23 @@ impl AutoReply {
     }
 
     /// Ends a card: runs `publish` only when no newer card or stop replaced it.
-    fn finish(&self, seq: u64, answered: bool, publish: impl FnOnce()) {
+    fn finish(self: &Arc<Self>, seq: u64, answered: bool, publish: impl FnOnce()) {
         let mut inner = self.lock();
         if inner.seq != seq {
             return;
         }
         inner.busy = false;
+        // This is the running task itself. The next start must not abort it.
+        inner.task = None;
+        inner.latest_fire_at = None;
         if answered {
-            inner.unanswered.clear();
+            let asked = inner.asked;
+            inner.unanswered.drain(..asked);
         }
         publish();
+        if let Some(next) = inner.next.take() {
+            next(self, &mut inner);
+        }
     }
 
     /// Stops the current request and forgets the call. Returns the new sequence number.
@@ -284,10 +328,11 @@ pub fn turn_end(app: &AppHandle, speaker: Speaker, text: &str) {
     if !is_on(&state) {
         return;
     }
-    let started = |seq: u64, client_turn: &str| {
+    let started_app = app.clone();
+    let started = move |seq: u64, client_turn: &str| {
         let mut event = CardEvent::new(seq, "loading");
         event.client_text = Some(client_turn.to_string());
-        let _ = app.emit(CARD_EVENT, event);
+        let _ = started_app.emit(CARD_EVENT, event);
     };
     let task_app = app.clone();
     state
@@ -414,7 +459,7 @@ mod tests {
         fn new() -> Self {
             let (sender, asked) = mpsc::channel();
             Self {
-                auto: Arc::new(AutoReply::with_debounce(STEP)),
+                auto: Arc::new(AutoReply::with_waits(STEP, STEP * 6)),
                 asked,
                 sender,
             }
@@ -528,6 +573,25 @@ mod tests {
         }
         assert!(call.next().is_some());
         assert!(start.elapsed() >= STEP * 5 / 2, "{:?}", start.elapsed());
+    }
+
+    #[test]
+    fn non_stop_speech_still_gets_cards() {
+        let call = Call::new();
+        // A turn every STEP/2, each request takes 4 steps, so no quiet moment ever comes.
+        for i in 0..40 {
+            call.turn(Speaker::Client, &format!("sentence {i}."), STEP * 4);
+            std::thread::sleep(STEP / 2);
+        }
+        std::thread::sleep(STEP * 12);
+        let asked: Vec<Question> = call.asked.try_iter().collect();
+        assert!((2..=6).contains(&asked.len()), "{} requests", asked.len());
+        // Every sentence is in exactly one card.
+        let all: Vec<&str> = asked.iter().map(|q| q.client_turn.as_str()).collect();
+        let all = all.join(" ");
+        for i in 0..40 {
+            assert_eq!(all.matches(&format!("sentence {i}.")).count(), 1, "{all}");
+        }
     }
 
     /// Sends one small request through the Claude Code sign-in on this PC.

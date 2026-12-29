@@ -62,6 +62,9 @@ pub trait StreamingAsr {
     fn push(&mut self, pcm_16k: &[f32]) -> Vec<AsrEvent>;
     /// End of audio: commits whatever is still open.
     fn finish(&mut self) -> Vec<AsrEvent>;
+    /// A turn was reported up to this time. Later events must not repeat its words: engines
+    /// signal the end of a turn before they commit its last sentence.
+    fn turn_reported_until(&mut self, _end_s: f32) {}
     /// Biases recognition toward these words (product names, SKUs, the client's company).
     fn set_bias_terms(&mut self, _terms: &[String]) {}
 }
@@ -95,6 +98,8 @@ impl TurnConfig {
 }
 
 const PAUSE_SLACK_S: f32 = 0.005;
+/// How early the time of the newest word can be. Shorter than the silence fallback.
+const WORD_TIME_SLACK_S: f32 = 0.6;
 
 /// What the tracker reports for one speaker.
 #[derive(Debug, Clone, PartialEq)]
@@ -119,6 +124,10 @@ pub struct TurnTracker {
     last_word_end_s: f32,
     /// Set when the engine signalled an end of turn that waits for `min_pause_s` of silence.
     pending_eou: Option<f32>,
+    /// Audio time of that signal. It comes in silence, so it splits two turns exactly; word
+    /// times can be half a second early until their sentence is committed.
+    eou_at_s: f32,
+    reported_until_s: f32,
 }
 
 impl TurnTracker {
@@ -130,6 +139,8 @@ impl TurnTracker {
             audio_samples: 0,
             last_word_end_s: 0.0,
             pending_eou: None,
+            eou_at_s: 0.0,
+            reported_until_s: 0.0,
         }
     }
 
@@ -139,6 +150,11 @@ impl TurnTracker {
 
     fn audio_s(&self) -> f32 {
         (self.audio_samples as f64 / f64::from(ASR_SAMPLE_RATE)) as f32
+    }
+
+    /// Every word before this time belongs to a turn that has ended.
+    pub fn reported_until_s(&self) -> f32 {
+        self.reported_until_s
     }
 
     fn note_words(&mut self, end_s: Option<f32>) {
@@ -181,6 +197,7 @@ impl TurnTracker {
                 AsrEvent::EndOfTurn { p } => {
                     if p >= self.config.eou_threshold && !self.open_text().is_empty() {
                         self.pending_eou = Some(p);
+                        self.eou_at_s = self.audio_s();
                     }
                 }
             }
@@ -208,6 +225,11 @@ impl TurnTracker {
             Some(p) if silence >= self.config.min_pause_s => p,
             _ if silence >= self.config.fallback_pause_s => 0.0,
             _ => return None,
+        };
+        self.reported_until_s = if self.pending_eou.is_some() {
+            self.eou_at_s.max(self.last_word_end_s)
+        } else {
+            self.last_word_end_s + WORD_TIME_SLACK_S
         };
         self.reset_turn();
         Some(TurnOutput::TurnEnd { text, confidence })
@@ -293,6 +315,16 @@ mod tests {
         );
         // Nothing is left open.
         assert!(t.flush(vec![]).is_none());
+    }
+
+    #[test]
+    fn a_turn_covers_everything_up_to_its_end_signal() {
+        let mut t = tracker();
+        // The newest word's time is still 0.5 s early.
+        t.on_audio(2000 * MS, vec![partial("what does it cost", 1.3)]);
+        let out = t.on_audio(200 * MS, vec![AsrEvent::EndOfTurn { p: 0.9 }]);
+        assert_eq!(turn_ends(&out).len(), 1);
+        assert!((t.reported_until_s() - 2.2).abs() < 1e-3);
     }
 
     #[test]

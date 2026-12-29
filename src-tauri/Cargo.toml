@@ -77,6 +77,10 @@ core-foundation = "0.10"
 
 # Smaller release executable: cross-crate inlining (thin LTO), one codegen unit, and no
 # symbol table in the file. Debug and test builds do not change.
+# Speech recognition is far slower than real time without optimization, so `tauri dev` needs it too.
+[profile.dev.package.tinyasr]
+opt-level = 3
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

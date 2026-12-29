@@ -624,7 +624,7 @@
           <p class="text-[11px] text-rose-300 break-words">{reply.error}</p>
         {/if}
         {#if reply.card}
-          <ul class="space-y-1 text-sm font-medium text-slate-50 {reply.loading ? 'opacity-50' : ''}">
+          <ul class="space-y-1 text-sm font-medium text-slate-50 {reply.loading ? 'opacity-75' : ''}">
             {#each reply.card.bullets as bullet, i (i)}
               <li class="flex gap-2"><span class="text-emerald-300">•</span><span>{bullet}</span></li>
             {/each}
