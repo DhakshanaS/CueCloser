@@ -87,6 +87,8 @@
   let githubStats = $state<GitHubRepoStats | null>(null);
   let liveTranscript = $state<TranscriptLine | null>(null);
   let reply = $state<ReplyState>(EMPTY_REPLY);
+  /** What the client said since the last answer. */
+  let pending = $state('');
   let clients = $state<string[]>([]);
   let callNotes = $state<CallNotesEvent | null>(null);
   let fileDragActive = $state(false);
@@ -264,9 +266,9 @@
     }
   }
 
-  async function handleAskAiPrompt(prompt: string, source: 'chat' | 'voice') {
+  async function handleAskAiPrompt(prompt: string) {
     try {
-      await hud.askAiPrompt(prompt, source);
+      await hud.askAiPrompt(prompt, 'chat');
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       showDropFeedback(msg);
@@ -425,6 +427,9 @@
       }),
       hud.onReplyCard((event) => {
         reply = applyReplyCard(reply, event);
+      }),
+      hud.onPending((text) => {
+        pending = text;
       }),
       hud.onCallNotes((event) => {
         callNotes = event;
@@ -627,8 +632,9 @@
     onCreateSession={() => void hud.createChatSession()}
     onDeleteSession={(sessionId) => void hud.deleteChatSession(sessionId)}
     onChangeIndex={(idx) => (activeIndex = idx)}
-    onSubmitFollowUp={(prompt) => void handleAskAiPrompt(prompt, 'chat')}
-    onSolveTranscript={(text) => void handleAskAiPrompt(text, 'voice')}
+    onSubmitFollowUp={(prompt) => void handleAskAiPrompt(prompt)}
+    {pending}
+    onAnswerIt={() => void clientAction(hud.answerNow())}
     onToggleMic={() => void toggleMicListening()}
     onOpenSettings={() => void hud.toggleSettings(true)}
     onOpenUrl={(url) => void hud.openExternalUrl(url)}

@@ -1,6 +1,8 @@
-//! Fires a reply card when the client finishes a turn.
+//! Collects what is said on the call and makes reply cards from it.
 //!
-//! A turn waits a short moment first, because people pause in the middle of a question. A new
+//! By default the client's words collect, through every pause, until you click "Answer it".
+//!
+//! With automatic cards on, a card also fires when the client finishes a turn. A turn waits a short moment first, because people pause in the middle of a question. A new
 //! client turn stops the request that is waiting or running and asks again with both turns.
 //!
 //! When the client talks without a break, that would cancel every request. So after `MAX_WAIT`
@@ -43,6 +45,10 @@ struct Line {
 #[derive(Default)]
 struct Inner {
     lines: VecDeque<Line>,
+    /// What the client is saying right now, before the turn ends.
+    caption: String,
+    /// The unfinished turn that "Answer it" already sent.
+    asked_caption: Option<String>,
     /// Client turns that have no card yet.
     unanswered: Vec<(Instant, String)>,
     /// Number of the newest card. Results of older ones are dropped.
@@ -55,7 +61,7 @@ struct Inner {
     latest_fire_at: Option<Instant>,
     /// The running request went out while the client kept talking, so new turns wait for it.
     must_finish: bool,
-    /// How many of `unanswered` the running request holds.
+    /// How many of `unanswered` the waiting or running request holds.
     asked: usize,
     /// Starts the next request once the running one ends.
     next: Option<StartNext>,
@@ -99,15 +105,77 @@ impl AutoReply {
     }
 
     /// Someone is speaking. When it is the client, a waiting request waits a little longer.
-    pub fn on_caption(&self, speaker: Speaker) {
+    pub fn on_caption(&self, speaker: Speaker, text: &str) {
         if speaker != Speaker::Client {
             return;
         }
         let mut inner = self.lock();
+        inner.caption = text.trim().to_string();
         if let (Some(_), Some(latest)) = (inner.fire_at, inner.latest_fire_at) {
             let later = (Instant::now() + self.debounce).min(latest);
             inner.fire_at = inner.fire_at.max(Some(later));
         }
+    }
+
+    /// Notes a finished turn without starting a card. The client's words wait for "Answer it",
+    /// however long the pauses are.
+    pub fn on_heard(&self, speaker: Speaker, text: &str) {
+        let text = text.trim();
+        if text.is_empty() {
+            return;
+        }
+        let now = Instant::now();
+        let mut inner = self.lock();
+        let answered = inner.remember(now, speaker, text);
+        if speaker == Speaker::Client && !answered {
+            inner.unanswered.push((now, text.to_string()));
+        }
+    }
+
+    /// Makes a card now for everything the client said since the last card, also when the client
+    /// is still speaking. With nothing new, it answers the client's last words again.
+    pub fn ask<S, R, Fut>(self: &Arc<Self>, started: S, run: R) -> Result<(), String>
+    where
+        S: FnOnce(u64, &str),
+        R: FnOnce(Question) -> Fut + Send + 'static,
+        Fut: Future<Output = ()> + Send + 'static,
+    {
+        let now = Instant::now();
+        let mut inner = self.lock();
+        let caption = inner.caption.clone();
+        if !caption.is_empty() && inner.asked_caption.as_ref() != Some(&caption) {
+            // An earlier click may have sent the start of this same turn.
+            if let Some(earlier) = inner.asked_caption.take()
+                && inner.unanswered.last().is_some_and(|(_, t)| *t == earlier)
+            {
+                inner.unanswered.pop();
+            }
+            inner.unanswered.push((now, caption.clone()));
+            inner.asked_caption = Some(caption);
+        }
+        if inner.unanswered.is_empty() {
+            let last = inner.last_client_words().ok_or(
+                "The client has not said anything yet. The client is heard through the computer speaker, so use DUAL or SYS in the toolbar.",
+            )?;
+            inner.unanswered.push((now, last));
+        }
+        inner.next = None;
+        inner.latest_fire_at = Some(now);
+        self.start(&mut inner, started, run);
+        Ok(())
+    }
+
+    /// The client's words that no card covers yet.
+    fn pending(&self) -> String {
+        let inner = self.lock();
+        let asked = if inner.busy { inner.asked } else { 0 };
+        let turns: Vec<&str> = inner
+            .unanswered
+            .iter()
+            .skip(asked)
+            .map(|(_, text)| text.as_str())
+            .collect();
+        turns.join(" ")
     }
 
     /// Notes a finished turn. A client turn that says something starts a new card: `started`
@@ -124,8 +192,12 @@ impl AutoReply {
         }
         let now = Instant::now();
         let mut inner = self.lock();
-        inner.remember(now, speaker, text);
-        if is_filler(text) {
+        if self.is_new_call(&inner, now) {
+            inner.lines.clear();
+            inner.unanswered.clear();
+        }
+        let answered = inner.remember(now, speaker, text);
+        if answered || is_filler(text) {
             return;
         }
         if speaker == Speaker::Me {
@@ -136,6 +208,9 @@ impl AutoReply {
             return;
         }
 
+        inner
+            .unanswered
+            .retain(|(at, _)| now.duration_since(*at) <= UNANSWERED_WINDOW);
         inner.unanswered.push((now, text.to_string()));
         if inner.busy && inner.must_finish {
             inner.next = Some(Box::new(move |this, inner| {
@@ -157,10 +232,8 @@ impl AutoReply {
         if let Some(task) = inner.task.take() {
             task.abort();
         }
-        inner
-            .unanswered
-            .retain(|(at, _)| now.duration_since(*at) <= UNANSWERED_WINDOW);
         inner.must_finish = false;
+        inner.asked = inner.unanswered.len();
         inner.seq += 1;
         inner.busy = true;
         let latest = *inner.latest_fire_at.get_or_insert(now + self.max_wait);
@@ -221,6 +294,41 @@ impl AutoReply {
         }
     }
 
+    /// Nobody said anything for so long that the next words belong to another call.
+    fn is_new_call(&self, inner: &Inner, now: Instant) -> bool {
+        inner
+            .lines
+            .back()
+            .is_some_and(|last| now.duration_since(last.at) > NEW_CALL_AFTER)
+    }
+
+    /// Stops the current request but keeps the call.
+    fn cancel(&self) -> u64 {
+        let mut inner = self.lock();
+        if let Some(task) = inner.task.take() {
+            task.abort();
+        }
+        inner.seq += 1;
+        inner.busy = false;
+        inner.must_finish = false;
+        inner.next = None;
+        inner.fire_at = None;
+        inner.latest_fire_at = None;
+        inner.seq
+    }
+
+    /// Automatic cards were switched off: ends the current one and tells the windows.
+    pub fn cancel_card(&self, app: &AppHandle) {
+        let seq = self.cancel();
+        let _ = app.emit(CARD_EVENT, CardEvent::new(seq, "cancelled"));
+        self.show_pending(app);
+    }
+
+    /// Shows the client's collected words in the answer window.
+    fn show_pending(&self, app: &AppHandle) {
+        let _ = app.emit(PENDING_EVENT, self.pending());
+    }
+
     /// Stops the current request and forgets the call. Returns the new sequence number.
     fn reset(&self) -> u64 {
         let mut inner = self.lock();
@@ -238,16 +346,22 @@ impl AutoReply {
     pub fn stop(&self, app: &AppHandle) {
         let seq = self.reset();
         let _ = app.emit(CARD_EVENT, CardEvent::new(seq, "cancelled"));
+        self.show_pending(app);
     }
 }
 
 impl Inner {
-    /// Adds a turn to the call.
-    fn remember(&mut self, now: Instant, speaker: Speaker, text: &str) {
-        let new_call = |last: &Line| now.duration_since(last.at) > NEW_CALL_AFTER;
-        if self.lines.back().is_some_and(new_call) {
-            self.lines.clear();
-            self.unanswered.clear();
+    /// Adds a turn to the call. True when "Answer it" already sent all of this client turn.
+    fn remember(&mut self, now: Instant, speaker: Speaker, text: &str) -> bool {
+        let words = |text: &str| text.split_whitespace().count();
+        let mut answered = false;
+        if speaker == Speaker::Client {
+            self.caption.clear();
+            // The final text can differ a little from the last caption.
+            answered = self
+                .asked_caption
+                .take()
+                .is_some_and(|asked| words(text) <= words(&asked) + 1);
         }
         self.lines.push_back(Line {
             at: now,
@@ -258,14 +372,35 @@ impl Inner {
         while chars > MAX_TRANSCRIPT_CHARS && self.lines.len() > 1 {
             chars -= self.lines.pop_front().map_or(0, |line| line.text.len());
         }
+        answered
+    }
+
+    /// The client's newest words: the unfinished turn, or else all turns since you last spoke.
+    fn last_client_words(&self) -> Option<String> {
+        if !self.caption.is_empty() {
+            return Some(self.caption.clone());
+        }
+        let mut turns: Vec<&str> = self
+            .lines
+            .iter()
+            .rev()
+            .skip_while(|line| line.speaker == Speaker::Me)
+            .take_while(|line| line.speaker == Speaker::Client)
+            .map(|line| line.text.as_str())
+            .collect();
+        turns.reverse();
+        (!turns.is_empty()).then(|| turns.join(" "))
     }
 
     fn transcript(&self) -> String {
-        let lines: Vec<String> = self
+        let mut lines: Vec<String> = self
             .lines
             .iter()
             .map(|line| format!("{}: {}", line.speaker.label(), line.text))
             .collect();
+        if !self.caption.is_empty() {
+            lines.push(format!("{}: {}", Speaker::Client.label(), self.caption));
+        }
         lines.join("\n")
     }
 
@@ -291,6 +426,7 @@ fn is_filler(text: &str) -> bool {
 }
 
 const CARD_EVENT: &str = "copilot:card";
+const PENDING_EVENT: &str = "copilot:pending";
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -323,38 +459,63 @@ impl CardEvent {
     }
 }
 
-fn is_on(state: &AppState) -> bool {
+fn is_automatic(state: &AppState) -> bool {
     // A stopped listener still sends its last turn. No card for that one.
     state.pipeline.is_listening() && state.settings.lock().map(|s| s.auto_reply).unwrap_or(false)
 }
 
-/// Called for every caption of the streaming speech engine.
-pub fn caption(app: &AppHandle, speaker: Speaker) {
+/// Called for every caption of an unfinished turn.
+pub fn caption(app: &AppHandle, speaker: Speaker, text: &str) {
     if let Some(state) = app.try_state::<AppState>() {
-        state.auto_reply.on_caption(speaker);
+        state.auto_reply.on_caption(speaker, text);
     }
 }
 
-/// Called for every finished turn of the streaming speech engine.
+/// Called for every finished turn. It waits for "Answer it".
+pub fn heard(app: &AppHandle, speaker: Speaker, text: &str) {
+    if let Some(state) = app.try_state::<AppState>() {
+        state.auto_reply.on_heard(speaker, text);
+        state.auto_reply.show_pending(app);
+    }
+}
+
+/// "Answer it": makes a card now.
+pub fn answer_now(app: &AppHandle) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let task_app = app.clone();
+    state.auto_reply.ask(show_loading(app), move |question| {
+        answer(task_app, question)
+    })?;
+    state.auto_reply.show_pending(app);
+    Ok(())
+}
+
+fn show_loading(app: &AppHandle) -> impl FnOnce(u64, &str) + Send + 'static {
+    let app = app.clone();
+    move |seq: u64, client_turn: &str| {
+        let mut event = CardEvent::new(seq, "loading");
+        event.client_text = Some(client_turn.to_string());
+        let _ = app.emit(CARD_EVENT, event);
+    }
+}
+
+/// Called for every finished turn of the streaming speech engine. Fires a card by itself only
+/// when automatic cards are on.
 pub fn turn_end(app: &AppHandle, speaker: Speaker, text: &str) {
     let Some(state) = app.try_state::<AppState>() else {
         return;
     };
-    if !is_on(&state) {
+    if !is_automatic(&state) {
+        heard(app, speaker, text);
         return;
     }
-    let started_app = app.clone();
-    let started = move |seq: u64, client_turn: &str| {
-        let mut event = CardEvent::new(seq, "loading");
-        event.client_text = Some(client_turn.to_string());
-        let _ = started_app.emit(CARD_EVENT, event);
-    };
     let task_app = app.clone();
     state
         .auto_reply
-        .on_turn(speaker, text, started, move |question| {
+        .on_turn(speaker, text, show_loading(app), move |question| {
             answer(task_app, question)
         });
+    state.auto_reply.show_pending(app);
 }
 
 async fn answer(app: AppHandle, question: Question) {
@@ -410,6 +571,7 @@ async fn answer(app: AppHandle, question: Question) {
     state.auto_reply.finish(question.seq, answered, || {
         let _ = app.emit(CARD_EVENT, event);
     });
+    state.auto_reply.show_pending(&app);
 }
 
 #[derive(Debug)]
@@ -551,12 +713,14 @@ mod tests {
             let at = start + Duration::from_secs(minute * 60);
             call.remember(at, Speaker::Client, &format!("minute {minute}"));
         }
+        let auto = AutoReply::default();
         assert!(call.transcript().starts_with("Client: minute 0\n"));
         assert!(call.transcript().ends_with("Client: minute 59"));
 
         let next = start + Duration::from_secs(59 * 60) + NEW_CALL_AFTER * 2;
+        assert!(auto.is_new_call(&call, next));
         call.remember(next, Speaker::Client, "Hello?");
-        assert_eq!(call.transcript(), "Client: Hello?");
+        assert!(!auto.is_new_call(&call, next));
 
         call.remember(next, Speaker::Me, &"a".repeat(MAX_TRANSCRIPT_CHARS));
         assert!(!call.transcript().contains("Hello?"));
@@ -623,6 +787,83 @@ mod tests {
         );
     }
 
+    impl Call {
+        fn click(&self, answered: bool) -> Result<(), String> {
+            let auto = Arc::clone(&self.auto);
+            let sender = self.sender.clone();
+            self.auto.ask(
+                |_, _| {},
+                move |q| async move {
+                    auto.finish(q.seq, answered, || {});
+                    let _ = sender.send(q);
+                },
+            )
+        }
+
+        fn answer(&self) -> Question {
+            self.click(true).unwrap();
+            self.next().expect("a request")
+        }
+    }
+
+    #[test]
+    fn the_clients_words_collect_until_the_click() {
+        let call = Call::new();
+        assert!(call.click(true).is_err(), "nothing was said");
+        call.auto
+            .on_heard(Speaker::Client, "We have 12 recruiters.");
+        call.auto.on_heard(Speaker::Me, "Okay.");
+        call.auto.on_heard(Speaker::Client, "Yeah.");
+        call.auto.on_heard(Speaker::Client, "What does it cost?");
+        assert_eq!(call.next(), None, "a pause makes no card");
+        let all = "We have 12 recruiters. Yeah. What does it cost?";
+        assert_eq!(call.auto.pending(), all);
+
+        // A failed card keeps the words for the next click.
+        call.click(false).unwrap();
+        assert_eq!(call.next().unwrap().client_turn, all);
+        assert_eq!(call.auto.pending(), all);
+
+        let q = call.answer();
+        assert_eq!(q.client_turn, all);
+        assert!(q.transcript.contains("Me: Okay."));
+        assert_eq!(call.auto.pending(), "");
+
+        // Nothing new: the last words again.
+        assert_eq!(call.answer().client_turn, "Yeah. What does it cost?");
+        call.auto.on_heard(Speaker::Client, "And who hosts it?");
+        assert_eq!(call.answer().client_turn, "And who hosts it?");
+    }
+
+    #[test]
+    fn a_click_in_the_middle_of_a_sentence_takes_what_was_said() {
+        let call = Call::new();
+        call.auto.on_heard(Speaker::Client, "Hi.");
+        call.auto.on_caption(Speaker::Client, "how much is");
+        let q = call.answer();
+        assert_eq!(q.client_turn, "Hi. how much is");
+        assert_eq!(q.transcript, "Client: Hi.\nClient: how much is");
+        // The turn ends as it was sent: nothing is left to answer.
+        call.auto.on_heard(Speaker::Client, "How much is it?");
+        assert_eq!(call.auto.pending(), "");
+
+        // Much more was said after the click: the whole sentence comes back.
+        call.auto.on_caption(Speaker::Client, "can you");
+        call.answer();
+        call.auto
+            .on_heard(Speaker::Client, "Can you start before the new year?");
+        assert_eq!(call.auto.pending(), "Can you start before the new year?");
+    }
+
+    #[test]
+    fn switching_automatic_cards_off_keeps_the_call() {
+        let call = Call::new();
+        call.turn(Speaker::Client, "What about support?", Duration::ZERO);
+        call.auto.cancel();
+        assert_eq!(call.next(), None);
+        assert_eq!(call.answer().client_turn, "What about support?");
+    }
+
     #[test]
     fn speech_holds_the_request_back() {
         let call = Call::new();
@@ -630,7 +871,7 @@ mod tests {
         call.turn(Speaker::Client, "What about support?", Duration::ZERO);
         for _ in 0..4 {
             std::thread::sleep(STEP / 2);
-            call.auto.on_caption(Speaker::Client);
+            call.auto.on_caption(Speaker::Client, "and");
         }
         assert!(call.next().is_some());
         assert!(start.elapsed() >= STEP * 5 / 2, "{:?}", start.elapsed());

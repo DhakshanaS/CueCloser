@@ -82,8 +82,9 @@ pub struct AppSettings {
     /// transcribed once, when it ends, which costs the speech engine (and GPU) far less.
     #[serde(default = "default_true")]
     pub live_captions: bool,
-    /// Show a reply card each time the client finishes a turn.
-    #[serde(default = "default_true")]
+    /// Also show a reply card by itself each time the client finishes a turn. Off: only when you
+    /// click "Answer it".
+    #[serde(default)]
     pub auto_reply: bool,
     /// The knowledge base folder. Empty: the `sales-kb` folder that comes with the app.
     #[serde(default)]
@@ -124,7 +125,7 @@ impl Default for AppSettings {
             vad_silence_ms: 400,
             asr_bias_terms: Vec::new(),
             live_captions: true,
-            auto_reply: true,
+            auto_reply: false,
             sales_kb_dir: String::new(),
             client_file: String::new(),
             ocr_prefer_text_fast_path: true,
@@ -588,7 +589,7 @@ mod tests {
         }
 
         let parsed: AppSettings = serde_json::from_value(value).expect("deserialize old settings");
-        assert!(parsed.live_captions && parsed.auto_reply);
+        assert!(parsed.live_captions && !parsed.auto_reply);
         assert!(parsed.sales_kb_dir.is_empty() && parsed.client_file.is_empty());
     }
 

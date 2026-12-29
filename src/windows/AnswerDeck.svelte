@@ -48,7 +48,9 @@
     onDeleteSession?: (sessionId: string) => void;
     onChangeIndex: (index: number) => void;
     onSubmitFollowUp: (prompt: string) => void;
-    onSolveTranscript: (text: string) => void;
+    /** What the client said since the last answer. */
+    pending?: string;
+    onAnswerIt?: () => void;
     onToggleMic?: () => void;
     onOpenSettings?: () => void;
     onOpenUrl?: (url: string) => void;
@@ -81,7 +83,8 @@
     onDeleteSession,
     onChangeIndex,
     onSubmitFollowUp,
-    onSolveTranscript,
+    pending = '',
+    onAnswerIt = () => {},
     onToggleMic,
     onOpenSettings,
     onOpenUrl,
@@ -95,6 +98,7 @@
   let copiedFeedback = $state(false);
   let followUpInput = $state<HTMLInputElement | null>(null);
   let scrollContainer = $state<HTMLDivElement | null>(null);
+  let wordsBox = $state<HTMLDivElement | null>(null);
   let lastDictatedId = '';
   let lastFocusTick = 0;
   let lastPanicTick = 0;
@@ -142,6 +146,20 @@
       ? ''
       : `background: rgba(11, 13, 18, ${Math.max(0.35, Math.min(0.98, settings.stealth.opacity)).toFixed(2)});`
   );
+
+  // The sentence that is being said now is added until the backend counts it as finished.
+  const clientWords = $derived(
+    liveTranscript?.speaker === 'client' && !liveTranscript.isFinal
+      ? `${pending} ${liveTranscript.text}`.trim()
+      : pending
+  );
+  const myWords = $derived(!clientWords && liveTranscript?.speaker === 'me' ? liveTranscript.text : '');
+
+  // Keep the newest words in view.
+  $effect(() => {
+    void clientWords;
+    if (wordsBox) wordsBox.scrollTop = wordsBox.scrollHeight;
+  });
 
   // Append finalized microphone speech into the chat input box for effortless voice follow-ups.
   $effect(() => {
@@ -396,39 +414,41 @@
 
     {@render clientBar?.()}
 
-    <!-- Live Voice Captions Ticker -->
-    {#if listening || liveTranscript}
-      <div class="px-3 py-1.5 border-b border-white/10 bg-cyan-950/30 text-[11px] flex items-center justify-between gap-2 shrink-0">
-        <div class="flex items-center gap-2 min-w-0">
-          <span class="font-mono uppercase text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-200 shrink-0 {listening ? 'led-pulse' : ''}">
-            {liveTranscript ? (liveTranscript.speaker === 'me' ? 'Me' : 'Client') : `Mic · ${settings.audioSourceMode.toUpperCase()}`}
-          </span>
-          <!-- A live caption keeps its newest words visible: the RTL box cuts the start, <bdi> keeps the text LTR. -->
-          <span
-            class="truncate text-slate-200"
-            style={liveTranscript && !liveTranscript.isFinal ? 'direction: rtl; text-align: left;' : undefined}
-            title={liveTranscript?.text}
-          >
-            <bdi>{liveTranscript ? liveTranscript.text : 'Listening for speech... speak or play system audio.'}</bdi>
-          </span>
-        </div>
-        {#if liveTranscript?.isFinal && liveTranscript.text.trim()}
-          <button
-            type="button"
-            aria-disabled={Boolean(aiBlockedReason)}
-            onclick={() => onSolveTranscript(liveTranscript.text)}
-            class="shrink-0 rounded px-2 py-0.5 text-[10px] font-medium {aiBlockedReason
-              ? 'bg-rose-500/20 text-rose-200 opacity-65 cursor-not-allowed'
-              : 'bg-cyan-500/25 hover:bg-cyan-500/40 text-cyan-100 cursor-pointer'}"
-            title={aiBlockedReason ?? 'Send transcript to AI'}
-          >
-            Answer
-          </button>
-        {/if}
+    <!-- What the client said since the last answer. It collects through pauses until the click. -->
+    <div
+      data-testid="client-words"
+      class="px-3 py-2 border-b border-white/10 bg-cyan-950/30 flex items-center gap-3 shrink-0"
+    >
+      <span class="self-start mt-0.5 font-mono uppercase text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-200 shrink-0 {listening ? 'led-pulse' : ''}">
+        {myWords ? 'Me' : 'Client'}
+      </span>
+      <div
+        bind:this={wordsBox}
+        class="flex-1 min-w-0 max-h-24 overflow-y-auto hud-scroll text-[12px] leading-relaxed select-text {clientWords || myWords
+          ? 'text-slate-100'
+          : 'text-slate-400'}"
+      >
+        {clientWords ||
+          myWords ||
+          (listening
+            ? 'Listening. The client\'s words collect here until you click Answer it.'
+            : 'Start listening to collect what the client says.')}
       </div>
-    {/if}
+      <button
+        type="button"
+        aria-disabled={Boolean(aiBlockedReason)}
+        onclick={onAnswerIt}
+        class="shrink-0 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-semibold {aiBlockedReason
+          ? 'bg-rose-500/20 text-rose-200 opacity-65 cursor-not-allowed'
+          : 'bg-emerald-500/25 hover:bg-emerald-500/40 text-emerald-100 cursor-pointer'}"
+        title={aiBlockedReason ?? 'Answer everything the client said since your last answer'}
+      >
+        <Sparkles class="w-3.5 h-3.5" />
+        Answer it
+      </button>
+    </div>
 
-    <!-- Reply card for the client's last turn. The old card stays, dimmed, until the next is ready. -->
+    <!-- Reply card for the client's words. The old card stays, dimmed, until the next is ready. -->
     {#if reply.card || reply.loading || reply.error}
       <section
         data-testid="reply-card"

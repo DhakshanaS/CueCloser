@@ -760,16 +760,16 @@
             <div class="flex items-center justify-between gap-4">
               <div>
                 <div class="flex items-center gap-1.5 font-medium">
-                  <span>Reply Cards</span>
+                  <span>Automatic Reply Cards</span>
                   <button type="button" onclick={() => toggleInfo('autoReply')} class="text-slate-400 hover:text-emerald-300 cursor-pointer" title="What does this do?">
                     <Info class="w-3.5 h-3.5" />
                   </button>
                 </div>
-                <div class="text-[11px] text-slate-400">Show 3 bullets each time the client stops talking</div>
+                <div class="text-[11px] text-slate-400">Also answer by itself each time the client pauses</div>
               </div>
               <input
                 type="checkbox"
-                aria-label="Reply Cards"
+                aria-label="Automatic Reply Cards"
                 checked={draft.autoReply}
                 onchange={(e) => {
                   const next = clonePlain(draft);
@@ -781,7 +781,7 @@
             </div>
             {#if openInfoKey === 'autoReply'}
               <p class="text-[10px] text-emerald-200/90 bg-emerald-500/10 rounded-lg px-2.5 py-1.5">
-                Each finished client turn sends the whole call so far and your knowledge base to the active provider in AI Models. Works with TinyASR when the sound source is Both or Computer Speaker Only. The client's voice is never heard with Your Microphone Only. Stop listening after each call, so the next client's cards start fresh.
+                Off: the client's words collect until you click Answer it in the answer window. On: each pause makes a card too (TinyASR only). Each card sends the whole call so far and your knowledge base to the active provider in AI Models. The sound source must be Both or Computer Speaker Only. The client's voice is never heard with Your Microphone Only. Stop listening after each call, so the next client's cards start fresh.
               </p>
             {/if}
             <div class="flex items-center gap-1.5">

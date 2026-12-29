@@ -333,7 +333,7 @@ impl PipelineRuntime {
                 .collect();
                 let emit = move |update: VoiceUpdate| match update {
                     VoiceUpdate::Line(line) => {
-                        let _ = app.emit("hud:transcript-line", line);
+                        emit_line(&app, line);
                     }
                     VoiceUpdate::Error(message) => {
                         let _ = app.emit("hud:audio-error", message);
@@ -495,16 +495,13 @@ impl PipelineRuntime {
                                         let turn_seq = NEXT_TRANSCRIPT_TURN.load(Ordering::Acquire);
                                         match transcribe_turn(&http, &settings, samples).await {
                                             Ok(text) if !text.is_empty() => {
-                                                let _ = app.emit(
-                                                    "hud:transcript-line",
-                                                    TranscriptEventPayload {
+                                                emit_line(&app, TranscriptEventPayload {
                                                         id: format!("live-{turn_seq}"),
                                                         speaker: speaker_label(source),
                                                         text,
                                                         is_final: false,
                                                         timestamp: now_ms(),
-                                                    },
-                                                );
+                                                    });
                                             }
                                             Err(err) => {
                                                 warn!(error = %err, "partial transcription warning");
@@ -516,16 +513,13 @@ impl PipelineRuntime {
                                         let turn_seq = NEXT_TRANSCRIPT_TURN.fetch_add(1, Ordering::AcqRel) + 1;
                                         match transcribe_turn(&http, &settings, samples).await {
                                             Ok(text) if !text.is_empty() => {
-                                                let _ = app.emit(
-                                                    "hud:transcript-line",
-                                                    TranscriptEventPayload {
+                                                emit_line(&app, TranscriptEventPayload {
                                                         id: format!("turn-{turn_seq}"),
                                                         speaker: speaker_label(source),
                                                         text,
                                                         is_final: true,
                                                         timestamp: now_ms(),
-                                                    },
-                                                );
+                                                    });
                                             }
                                             Err(err) => {
                                                 warn!(error = %err, "final transcription failed");
@@ -566,8 +560,8 @@ impl PipelineRuntime {
                     let turn_seq = NEXT_TRANSCRIPT_TURN.fetch_add(1, Ordering::AcqRel) + 1;
                     match transcribe_turn(&http, &settings, samples).await {
                         Ok(text) if !text.is_empty() => {
-                            let _ = app.emit(
-                                "hud:transcript-line",
+                            emit_line(
+                                &app,
                                 TranscriptEventPayload {
                                     id: format!("turn-{turn_seq}"),
                                     speaker: speaker_label(source),
@@ -911,6 +905,21 @@ fn cached_engine(
     Ok(engine)
 }
 
+/// Shows a line of an engine that has no turn ends, and keeps it for "Answer it".
+fn emit_line(app: &AppHandle, line: TranscriptEventPayload) {
+    let speaker = if line.speaker == speaker_id(Speaker::Client) {
+        Speaker::Client
+    } else {
+        Speaker::Me
+    };
+    let _ = app.emit("hud:transcript-line", &line);
+    if line.is_final {
+        auto_reply::heard(app, speaker, &line.text);
+    } else {
+        auto_reply::caption(app, speaker, &line.text);
+    }
+}
+
 /// Forwards what the streaming worker reports to the HUD.
 fn emit_worker_output(
     app: &AppHandle,
@@ -920,7 +929,7 @@ fn emit_worker_output(
 ) {
     match out {
         WorkerOutput::Caption { speaker, text } => {
-            auto_reply::caption(app, speaker);
+            auto_reply::caption(app, speaker, &text);
             if live_captions {
                 let turn_seq = NEXT_TRANSCRIPT_TURN.load(Ordering::Acquire);
                 let _ = app.emit(

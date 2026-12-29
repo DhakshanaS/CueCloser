@@ -32,7 +32,6 @@ function cardText(reply: ReplyState): string | null {
       reply,
       onChangeIndex: vi.fn(),
       onSubmitFollowUp: vi.fn(),
-      onSolveTranscript: vi.fn(),
       onCopyText: vi.fn(),
       onClearHistory: vi.fn(),
       onClose: vi.fn(),

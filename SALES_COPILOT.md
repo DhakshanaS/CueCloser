@@ -70,15 +70,17 @@ skipped. Set `SALESCOPILOT_TEST_WAV_ME` to a second clip for two people talking 
 
 ## Reply cards (Phases 3 and 4)
 
-- `src-tauri/src/copilot/auto_reply.rs`: a client turn end waits 500 ms (longer while the client
-  still speaks, at most 3 s), then sends one request. A new client turn cancels it and asks again
-  with both turns. When the client talks without a break, a request goes out after 3 s anyway and
-  may finish; the next card covers what came after. Turns such as "okay" don't fire. Stop and panic wipe cancel everything. Off
-  switch: **Settings -> Audio & Speech -> Reply Cards**.
-- Only the streaming engine (TinyASR) sends turn ends, and the client is heard only with the
-  audio source **Both** or **Computer Speaker Only**.
-- Every request holds the whole call since you started listening (at most about 2 hours). Stop
-  listening after each call: that forgets it. So does a silence of 10 minutes.
+- `src-tauri/src/copilot/auto_reply.rs`: the client's words collect through every pause until you
+  click **Answer it** in the answer window (`answer_now`). One request then covers everything since
+  the last answer, also a sentence that is not finished yet. A failed card keeps the words for the
+  next click, and a click with nothing new answers the last words again.
+- **Settings -> Audio & Speech -> Automatic Reply Cards** (off by default, TinyASR only) also fires
+  a card at each client turn end: it waits 500 ms (longer while the client still speaks, at most
+  3 s), and a new client turn cancels it and asks again with both turns. Turns such as "okay" don't
+  fire.
+- The client is heard only with the audio source **Both** or **Computer Speaker Only**.
+- Every request holds the whole call since you started listening (at most about 2 hours). The next
+  start or a panic wipe forgets it, so stop listening after each call.
 - `copilot/kb.rs`: reads the whole `sales-kb/` folder again for each card and leaves out lines
   that still say `[fill in`. **Check** in Settings lists what is missing.
 - To use your own folder: **Settings -> Audio & Speech -> Browse**, then pick the top folder of

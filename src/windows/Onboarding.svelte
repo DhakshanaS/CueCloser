@@ -391,7 +391,7 @@
                 <div class="rounded-xl border border-violet-400/20 bg-violet-500/[0.05] p-3 space-y-1.5">
                   <MessageSquare class="w-4 h-4 text-violet-300" />
                   <div class="text-[11px] font-semibold text-slate-100">Live Reply Cards</div>
-                  <div class="text-[10px] text-slate-400 leading-snug">A short reply from your own knowledge base each time the client finishes speaking.</div>
+                  <div class="text-[10px] text-slate-400 leading-snug">Click Answer it for a short reply from your own knowledge base to what the client said.</div>
                 </div>
               </div>
 

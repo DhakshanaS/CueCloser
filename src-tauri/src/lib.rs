@@ -302,7 +302,7 @@ fn update_settings(
     };
     let _ = app.emit("hud:settings-updated", &next);
     if prev.auto_reply && !next.auto_reply {
-        state.auto_reply.stop(&app);
+        state.auto_reply.cancel_card(&app);
     }
     if prev.listener_settings_differ(&next) {
         restart_listener_with(&app, &state, &next);
@@ -543,7 +543,8 @@ fn start_listening(app: AppHandle, state: State<AppState>) -> Result<(), String>
         .lock()
         .map_err(|_| "settings lock poisoned".to_string())?
         .clone();
-    if !state.pipeline.is_listening() {
+    let new_call = !state.pipeline.is_listening();
+    if new_call {
         // A call whose listener ended by itself still gets its notes.
         state.call_notes.finish(&app);
         state.call_notes.begin(&settings);
@@ -554,6 +555,9 @@ fn start_listening(app: AppHandle, state: State<AppState>) -> Result<(), String>
     {
         state.call_notes.finish(&app);
         return Err(err);
+    }
+    if new_call {
+        state.auto_reply.stop(&app);
     }
     if let Err(err) = state
         .coordinator
@@ -601,12 +605,18 @@ async fn pick_sales_kb_dir(
 
 #[tauri::command]
 fn stop_listening(app: AppHandle, state: State<AppState>) -> Result<(), String> {
+    // "Answer it" still works for this call. The next start forgets it.
     state.pipeline.stop_listening()?;
-    state.auto_reply.stop(&app);
     state.call_notes.finish(&app);
     let _ = app.emit("hud:listening-changed", false);
     info!("live audio listening stopped");
     Ok(())
+}
+
+/// Makes a reply card for everything the client said since the last one.
+#[tauri::command]
+fn answer_now(app: AppHandle) -> Result<(), String> {
+    copilot::auto_reply::answer_now(&app)
 }
 
 /// The client files in the `clients/` folder of the knowledge base.
@@ -1701,6 +1711,7 @@ pub fn run() {
             get_app_state,
             get_sales_kb_status,
             pick_sales_kb_dir,
+            answer_now,
             list_clients,
             select_client,
             retry_call_notes,

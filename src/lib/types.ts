@@ -245,7 +245,7 @@ export interface AppSettings {
   /** Words the speech engine should favour (product names, SKUs, client names). */
   asrBiasTerms: string[];
   liveCaptions: boolean;
-  /** Show a reply card each time the client finishes a turn. */
+  /** Also show a reply card by itself each time the client finishes a turn. */
   autoReply: boolean;
   /** Knowledge base folder; empty means the sales-kb folder that comes with the app. */
   salesKbDir: string;

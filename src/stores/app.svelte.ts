@@ -44,7 +44,7 @@ export const defaultSettings: AppSettings = {
   vadSilenceMs: 400,
   asrBiasTerms: [],
   liveCaptions: true,
-  autoReply: true,
+  autoReply: false,
   salesKbDir: '',
   clientFile: '',
   ocrPreferTextFastPath: true,
@@ -291,6 +291,13 @@ export function createHudClient() {
     },
     async pickSalesKbDir(dir: string): Promise<string | null> {
       return invoke<string | null>('pick_sales_kb_dir', { dir });
+    },
+    async answerNow(): Promise<void> {
+      return invoke('answer_now');
+    },
+    /** The client's words since the last answer, each time they change. */
+    onPending(cb: (text: string) => void) {
+      return listen<string>('copilot:pending', (e) => cb(e.payload));
     },
     async listClients(): Promise<string[]> {
       return invoke<string[]>('list_clients');
