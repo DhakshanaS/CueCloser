@@ -10,6 +10,7 @@ import type {
   ChatStorePayload,
   GitHubRepoStats,
   HudVisibilitySnapshot,
+  CallNotesEvent,
   KbStatus,
   LlmProviderId,
   LogEntry,
@@ -45,6 +46,7 @@ export const defaultSettings: AppSettings = {
   liveCaptions: true,
   autoReply: true,
   salesKbDir: '',
+  clientFile: '',
   ocrPreferTextFastPath: true,
   liveWatchEnabled: false,
   liveWatchIntervalMs: 2500,
@@ -289,6 +291,18 @@ export function createHudClient() {
     },
     async pickSalesKbDir(dir: string): Promise<string | null> {
       return invoke<string | null>('pick_sales_kb_dir', { dir });
+    },
+    async listClients(): Promise<string[]> {
+      return invoke<string[]>('list_clients');
+    },
+    async selectClient(file: string): Promise<void> {
+      return invoke('select_client', { file });
+    },
+    async retryCallNotes(): Promise<void> {
+      return invoke('retry_call_notes');
+    },
+    onCallNotes(cb: (event: CallNotesEvent) => void) {
+      return listen<CallNotesEvent>('copilot:notes', (e) => cb(e.payload));
     },
     onReplyCard(cb: (event: ReplyCardEvent) => void) {
       return listen<ReplyCardEvent>('copilot:card', (e) => cb(e.payload));

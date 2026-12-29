@@ -38,6 +38,7 @@ rustls = { version = "0.23", default-features = false, features = ["ring"] }
 # a binary that links it must be distributed under the GPL. Pinned to a reviewed commit.
 tinyasr = { git = "https://github.com/dkaraush/tinyasr", rev = "8bdecc4d2bdd3eb53f3c7961372f8b102ea86dd0" }
 flate2 = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 tauri-plugin-updater = "2"
 
 [target.'cfg(windows)'.dependencies]

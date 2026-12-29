@@ -164,6 +164,13 @@ export interface ReplyCardEvent {
   latencyMs?: number | null;
 }
 
+/** `copilot:notes`: the AI writes the notes of a finished call into the client's file. */
+export interface CallNotesEvent {
+  status: 'saving' | 'saved' | 'empty' | 'error';
+  client: string;
+  error?: string | null;
+}
+
 export interface KbStatus {
   dir: string;
   files: number;
@@ -242,6 +249,8 @@ export interface AppSettings {
   autoReply: boolean;
   /** Knowledge base folder; empty means the sales-kb folder that comes with the app. */
   salesKbDir: string;
+  /** File in the `clients` folder of the knowledge base for the next call; empty means none. */
+  clientFile: string;
   ocrPreferTextFastPath: boolean;
   liveWatchEnabled: boolean;
   liveWatchIntervalMs: number;

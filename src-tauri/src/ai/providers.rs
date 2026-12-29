@@ -24,6 +24,8 @@ pub enum RequestKind {
     Test,
     /// A reply card: one JSON object, as fast as the model can.
     Card,
+    /// The notes of a finished call, for the client file.
+    Notes,
 }
 
 impl RequestKind {
@@ -32,6 +34,7 @@ impl RequestKind {
             Self::Chat => "chat",
             Self::Test => "test",
             Self::Card => "card",
+            Self::Notes => "notes",
         }
     }
 }

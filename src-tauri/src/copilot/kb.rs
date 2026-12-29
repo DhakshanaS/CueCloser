@@ -1,5 +1,6 @@
 //! Loads the sales knowledge base folder (`sales-kb/`, ICM layout) for one reply request.
 
+use super::clients::{CLIENTS_DIR, HISTORY_HEADING, is_client_file};
 use super::pricing::{self, KnownNumbers, PRICING_FILE, Pricing, is_placeholder, plain_numbers};
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -8,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 /// More text than this makes replies slow, so loading fails with a clear message instead.
 const MAX_TOTAL_CHARS: usize = 200_000;
+const CURRENT_CALL_FILE: &str = "shared/current-call.md";
 const MAX_ROUTER_LINES: usize = 80;
 const MAX_REFERENCE_LINES: usize = 200;
 
@@ -64,10 +66,23 @@ fn is_kb(dir: &Path) -> bool {
         .any(|name| dir.join(name).is_file())
 }
 
-/// Reads the folder again for every card, so an edit counts from the next reply on.
+/// The knowledge base without any client file.
 pub fn load(dir: &Path) -> Result<KnowledgeBase, String> {
+    load_for(dir, "")
+}
+
+/// Reads the folder again for every card, so an edit counts from the next reply on. Of the
+/// `clients/` folder only the file `client` is read, so no card mixes up two clients.
+pub fn load_for(dir: &Path, client: &str) -> Result<KnowledgeBase, String> {
     let mut paths = Vec::new();
     collect(dir, dir, &mut paths)?;
+    let client_path = format!("{CLIENTS_DIR}/{client}");
+    if is_client_file(client) && dir.join(&client_path).is_file() {
+        // It takes the place of the sheet for a single call, which may still describe another
+        // client.
+        paths.retain(|name| name != CURRENT_CALL_FILE);
+        paths.push(client_path);
+    }
     let mut kb = KnowledgeBase {
         files: BTreeMap::new(),
         pricing: Pricing::default(),
@@ -116,7 +131,8 @@ pub fn load(dir: &Path) -> Result<KnowledgeBase, String> {
     Ok(kb)
 }
 
-/// Lists the files the AI reads. READMEs and the setup questionnaire are for people.
+/// Lists the files the AI reads for every client. READMEs and the setup questionnaire are for
+/// people.
 fn collect(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<(), String> {
     let entries =
         fs::read_dir(dir).map_err(|e| format!("Could not open {}: {e}", dir.display()))?;
@@ -127,7 +143,8 @@ fn collect(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<(), String>
         };
         let path = entry.path();
         if kind.is_dir() {
-            if !name.starts_with('.') && name != "setup" {
+            let is_clients = dir == root && name == CLIENTS_DIR;
+            if !name.starts_with('.') && name != "setup" && !is_clients {
                 collect(root, &path, out)?;
             }
         } else if kind.is_file()
@@ -152,6 +169,14 @@ impl KnowledgeBase {
         }
     }
 
+    /// The path of the client file, when one was picked and found.
+    pub fn client_path(&self) -> Option<&str> {
+        self.files
+            .keys()
+            .map(String::as_str)
+            .find(|name| name.starts_with(&format!("{CLIENTS_DIR}/")))
+    }
+
     /// The numbers a bullet may use: those in the files and in checked pricing entries, and
     /// counts that were said on the call.
     pub fn known_numbers(&self, transcript: &str) -> KnownNumbers {
@@ -160,8 +185,10 @@ impl KnowledgeBase {
             .files
             .iter()
             .filter(|(name, _)| !name.ends_with("CLAUDE.md") && !name.ends_with("CONTEXT.md"))
-            .flat_map(|(_, text)| {
-                text.lines()
+            .flat_map(|(name, text)| {
+                facts_of(name, text)
+                    .0
+                    .lines()
                     .flat_map(|line| plain_numbers(strip_list_number(line)))
                     .collect::<Vec<_>>()
             })
@@ -178,10 +205,11 @@ impl KnowledgeBase {
         if self.pricing.terms.min_contract_months > 0 {
             kb.push(f64::from(self.pricing.terms.min_contract_months));
         }
-        KnownNumbers {
-            kb,
-            call: plain_numbers(transcript),
+        let mut call = plain_numbers(transcript);
+        for (name, text) in &self.files {
+            call.extend(facts_of(name, text).1.lines().flat_map(plain_numbers));
         }
+        KnownNumbers { kb, call }
     }
 
     /// Turns a source the AI named into a real path from the KB folder, or drops it.
@@ -210,6 +238,16 @@ impl KnowledgeBase {
             .keys()
             .find(|name| *name == path || name.ends_with(&format!("/{path}")))
             .cloned()
+    }
+}
+
+/// Splits a client file into what the user wrote and the call history. Numbers in the history
+/// were only heard on a call, so they count no more than those of the call that runs now.
+fn facts_of<'a>(name: &str, text: &'a str) -> (&'a str, &'a str) {
+    if name.starts_with(&format!("{CLIENTS_DIR}/")) {
+        text.split_once(HISTORY_HEADING).unwrap_or((text, ""))
+    } else {
+        (text, "")
     }
 }
 
@@ -298,6 +336,35 @@ pub(crate) mod tests {
         assert!(known.kb.contains(&90.0) && known.kb.contains(&250.0));
         assert!(!known.kb.contains(&7.0) && !known.kb.contains(&12.0));
         assert_eq!(known.call, vec![40.0]);
+    }
+
+    #[test]
+    fn only_the_picked_client_is_read() {
+        let dir = TempKb::new();
+        dir.write("shared/current-call.md", "- Company: Old Client");
+        dir.write(
+            "clients/acme.md",
+            &format!(
+                "# Acme\n- 35 recruiters\n\n{HISTORY_HEADING}\n\n### x\n- Room for 77 clients"
+            ),
+        );
+        dir.write("clients/beta.md", "# Beta");
+
+        let kb = load(&dir.0).unwrap();
+        assert_eq!(kb.client_path(), None);
+        assert!(kb.files.contains_key("shared/current-call.md"));
+
+        let kb = load_for(&dir.0, "acme.md").unwrap();
+        assert_eq!(kb.client_path(), Some("clients/acme.md"));
+        assert!(!kb.files.contains_key("clients/beta.md"));
+        assert!(!kb.files.contains_key("shared/current-call.md"));
+        let known = kb.known_numbers("");
+        assert!(known.kb.contains(&35.0) && !known.kb.contains(&77.0));
+        assert!(known.call.contains(&77.0));
+
+        for name in ["gone.md", "../CLAUDE.md"] {
+            assert_eq!(load_for(&dir.0, name).unwrap().client_path(), None);
+        }
     }
 
     #[test]

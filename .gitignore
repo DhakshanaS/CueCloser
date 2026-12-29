@@ -22,3 +22,7 @@ models/
 npm-debug.log*
 .DS_Store
 Thumbs.db
+
+# Client files hold personal details; only the template belongs in the repository
+sales-kb/clients/*
+!sales-kb/clients/_template.md

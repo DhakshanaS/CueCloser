@@ -359,7 +359,10 @@ pub fn turn_end(app: &AppHandle, speaker: Speaker, text: &str) {
 
 async fn answer(app: AppHandle, question: Question) {
     let state = app.state::<AppState>();
-    let settings = state.settings.lock().map(|s| s.clone()).unwrap_or_default();
+    let mut settings = state.settings.lock().map(|s| s.clone()).unwrap_or_default();
+    if let Some(client) = state.call_notes.client() {
+        settings.client_file = client;
+    }
     let asked = Instant::now();
     let mut event = CardEvent::new(question.seq, "ready");
     event.client_text = Some(question.client_turn.clone());
@@ -428,9 +431,11 @@ pub async fn make_card(
         return Err(err);
     }
     let folder = settings.sales_kb_dir.clone();
-    let kb = tokio::task::spawn_blocking(move || kb::load(&kb::find_dir(&folder)?))
-        .await
-        .map_err(|e| format!("Could not read the knowledge base: {e}"))??;
+    let client_file = settings.client_file.clone();
+    let kb =
+        tokio::task::spawn_blocking(move || kb::load_for(&kb::find_dir(&folder)?, &client_file))
+            .await
+            .map_err(|e| format!("Could not read the knowledge base: {e}"))??;
     let request_id = format!("card-{}", question.seq);
     let req = InferenceRequest {
         request_id: request_id.clone(),
@@ -459,14 +464,22 @@ pub async fn make_card(
     .await?;
     Ok(MadeCard {
         card: card::build(&raw, &kb, &question.transcript)?,
-        warning: kb
-            .pricing
-            .packages
-            .is_empty()
-            .then(|| "pricing.yaml has no prices yet, so cards can't quote any".to_string()),
+        warning: warning(&kb, &settings.client_file),
         provider,
         model,
     })
+}
+
+fn warning(kb: &kb::KnowledgeBase, client: &str) -> Option<String> {
+    if !client.is_empty() && kb.client_path().is_none() {
+        Some(format!(
+            "clients/{client} was not found, so this card knows nothing about the client"
+        ))
+    } else if kb.pricing.packages.is_empty() {
+        Some("pricing.yaml has no prices yet, so cards can't quote any".to_string())
+    } else {
+        None
+    }
 }
 
 #[cfg(test)]

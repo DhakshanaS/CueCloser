@@ -97,6 +97,14 @@ skipped. Set `SALESCOPILOT_TEST_WAV_ME` to a second clip for two people talking 
 
 Real card through Claude Code: `cargo test --lib live_card_from -- --ignored --nocapture`
 
+Client files (`copilot/clients.rs`): `clients/<name>.md` in the knowledge base. `kb::load_for` reads
+only the file picked in the answer window (setting `clientFile`), in place of
+`shared/current-call.md`. A call keeps the client it started with. When listening stops, the app
+waits for the last turns, then one `kind=notes` request through the same AI routes returns JSON,
+and the app adds it as a dated entry under `## Call history (written by the app)`. Numbers in that
+history count as "said on a call", never as facts or prices. A panic wipe drops notes that are not
+written yet. Only the TinyASR engine records calls, and only with a client picked.
+
 To see the cards your own folder gives for a list of client lines, set `SALESCOPILOT_TEST_KB` to
 the folder and `SALESCOPILOT_TEST_CALLS` to a text file (one call per line, turns separated by
 ` | `), then run `cargo test --lib live_cards_from -- --ignored --nocapture`.

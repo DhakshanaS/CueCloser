@@ -187,8 +187,8 @@ pub enum Violation {
 pub struct KnownNumbers {
     /// From the knowledge base files.
     pub kb: Vec<f64>,
-    /// Said on the call. Allowed only as a count ("your 40 users"), never as a bare figure that
-    /// could read as a price.
+    /// Said on this call or an earlier one. Allowed only as a count ("your 40 users"), a date or a
+    /// time, never as a bare figure that could read as a price.
     pub call: Vec<f64>,
 }
 
@@ -265,8 +265,9 @@ impl Pricing {
                 Kind::Money => sources.push(self.check_money(&number, &mentioned)?),
                 Kind::Percent => self.check_percent(&number, bullet, known)?,
                 Kind::Plain => {
-                    let counted = number.is_count && contains(&known.call, number.value);
-                    if !counted && !contains(&known.kb, number.value) {
+                    let said =
+                        (number.is_count || number.is_date) && contains(&known.call, number.value);
+                    if !said && !contains(&known.kb, number.value) {
                         return Err(Violation::Number(number.text));
                     }
                 }
@@ -415,6 +416,8 @@ struct Number {
     period: Option<Billing>,
     /// Followed by the thing it counts, as in "40 users".
     is_count: bool,
+    /// Part of a date or a time, as in "January 5" or "Tuesday at 10".
+    is_date: bool,
 }
 
 impl Number {
@@ -457,6 +460,79 @@ fn period_of(word: &str) -> Option<Billing> {
         "year" | "yr" | "annum" | "annual" | "annually" | "yearly" | "pa" => Billing::Annual,
         _ => return None,
     })
+}
+
+fn is_month(word: &str) -> bool {
+    const MONTHS: &[&str] = &[
+        "january",
+        "february",
+        "march",
+        "april",
+        "may",
+        "june",
+        "july",
+        "august",
+        "september",
+        "october",
+        "november",
+        "december",
+        "jan",
+        "feb",
+        "mar",
+        "apr",
+        "jun",
+        "jul",
+        "aug",
+        "sep",
+        "sept",
+        "oct",
+        "nov",
+        "dec",
+    ];
+    MONTHS.contains(&word)
+}
+
+fn is_day(word: &str) -> bool {
+    matches!(word, "today" | "tomorrow" | "tonight") || (word.len() > 5 && word.ends_with("day"))
+}
+
+/// True when the number belongs to a date or a time. `before` and `after` are the text around it.
+fn is_date_or_time(value: f64, word_before: &str, before: &str, after: &str) -> bool {
+    if value.fract() != 0.0 {
+        return false;
+    }
+    let has = |test: fn(&str) -> bool| {
+        before
+            .split(|c: char| !c.is_alphabetic())
+            .chain(after.split(|c: char| !c.is_alphabetic()))
+            .any(|word| test(&word.to_lowercase()))
+    };
+    let two_digits_after_colon = after
+        .strip_prefix(':')
+        .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()));
+    let ends_with_hour = before
+        .strip_suffix(':')
+        .is_some_and(|rest| rest.ends_with(|c: char| c.is_ascii_digit()));
+    if two_digits_after_colon || ends_with_hour {
+        return value < 60.0;
+    }
+    let half_of_day = after.trim_start().to_lowercase();
+    if ["am", "a.m", "pm", "p.m"].iter().any(|half| {
+        half_of_day
+            .strip_prefix(half)
+            .is_some_and(|rest| !rest.starts_with(char::is_alphanumeric))
+    }) {
+        // "₹9 pm" is a price per month. "Tuesday at 9 pm" is not.
+        return (1.0..=12.0).contains(&value) && (word_before == "at" || has(is_day));
+    }
+    if (1.0..=31.0).contains(&value) {
+        let (mut next, mut rest) = next_word(after);
+        while matches!(next.as_str(), "st" | "nd" | "rd" | "th" | "of") {
+            (next, rest) = next_word(rest);
+        }
+        return is_month(word_before) || is_month(&next) || (word_before == "at" && has(is_day));
+    }
+    (2020.0..2100.0).contains(&value) && has(is_month)
 }
 
 /// Splits off the first word (letters only) of `rest`, after spaces and hyphens.
@@ -544,9 +620,12 @@ fn read_number(text: &str, start: usize, end: usize) -> Option<Number> {
         cursor = after;
     }
     // "3 months" is a length of time; "4999 month" does not occur without a connector.
+    let is_date = !is_percent
+        && currency.is_none()
+        && is_date_or_time(value, &word_before, before, &text[end..]);
     let kind = if is_percent {
         Kind::Percent
-    } else if currency.is_some() || period.is_some() {
+    } else if currency.is_some() || (period.is_some() && !is_date) {
         Kind::Money
     } else {
         Kind::Plain
@@ -569,6 +648,7 @@ fn read_number(text: &str, start: usize, end: usize) -> Option<Number> {
         currency,
         period,
         is_count,
+        is_date,
     })
 }
 
@@ -649,6 +729,34 @@ terms:
             call: vec![40.0, 2000.0],
         };
         sample().check_bullet(bullet, &known)
+    }
+
+    #[test]
+    fn dates_and_times_that_were_said_pass() {
+        let known = KnownNumbers {
+            kb: vec![],
+            call: plain_numbers("- Agreed: 2027-01-05 at 10:30. Later: 9 PM, room for 14"),
+        };
+        let check = |bullet: &str| sample().check_bullet(bullet, &known);
+        for bullet in [
+            "Last time we agreed on January 5",
+            "We said Tuesday, January 5th, 2027",
+            "Is the 5th of January still good?",
+            "We said Tuesday at 10:30",
+            "Can we talk on Tuesday at 9 PM?",
+        ] {
+            assert_eq!(check(bullet), Ok(vec![]), "{bullet}");
+        }
+        for bullet in [
+            "Let's meet on January 6",
+            "Can we talk at 11 AM?",
+            "It is only 10",
+            "It costs 9 pm",
+            "You pay ₹9 at 10 pm",
+            "It is 2027 in total",
+        ] {
+            assert!(check(bullet).is_err(), "{bullet}");
+        }
     }
 
     #[test]

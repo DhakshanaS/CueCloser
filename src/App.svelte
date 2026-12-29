@@ -13,6 +13,7 @@
     AppSettings,
     AppUpdateState,
     AudioSourceMode,
+    CallNotesEvent,
     CaptureRect,
     ChatSession,
     GitHubRepoStats,
@@ -24,6 +25,7 @@
     TranscriptLine,
     AsrModelSpec,
   } from './lib/types';
+  import ClientBar from './components/ClientBar.svelte';
   import CommandPill from './windows/CommandPill.svelte';
   import AnswerDeck from './windows/AnswerDeck.svelte';
   import SnipperOverlay from './windows/SnipperOverlay.svelte';
@@ -85,6 +87,8 @@
   let githubStats = $state<GitHubRepoStats | null>(null);
   let liveTranscript = $state<TranscriptLine | null>(null);
   let reply = $state<ReplyState>(EMPTY_REPLY);
+  let clients = $state<string[]>([]);
+  let callNotes = $state<CallNotesEvent | null>(null);
   let fileDragActive = $state(false);
   let dropFeedback = $state<string | null>(null);
   let globalSettingsHotkeyRegistered = $state(false);
@@ -225,6 +229,23 @@
     }
   }
 
+  async function refreshClients() {
+    try {
+      clients = await hud.listClients();
+    } catch {
+      // No knowledge base folder: the reply card reports that.
+      clients = [];
+    }
+  }
+
+  async function clientAction(action: Promise<void>) {
+    try {
+      await action;
+    } catch (err) {
+      showDropFeedback(err instanceof Error ? err.message : String(err));
+    }
+  }
+
   async function handleSnapAction() {
     try {
       await hud.captureAndSolve(undefined, undefined, false);
@@ -299,6 +320,7 @@
       if (surface === 'pill' || surface === 'answer' || surface === 'settings') {
         asrModels = await hud.listAsrModels();
       }
+      if (surface === 'answer') await refreshClients();
     } catch {
       // Ignore outside native Tauri context
     }
@@ -404,6 +426,9 @@
       hud.onReplyCard((event) => {
         reply = applyReplyCard(reply, event);
       }),
+      hud.onCallNotes((event) => {
+        callNotes = event;
+      }),
       hud.onShortcutSnap(() => {
         if (surface === 'pill') {
           void handleSnapAction();
@@ -417,6 +442,7 @@
       hud.onPanicWipe(() => {
         liveTranscript = null;
         reply = { ...EMPTY_REPLY, seq: reply.seq };
+        callNotes = null;
         listening = false;
         answerOpen = false;
         activeIndex = 0;
@@ -554,6 +580,10 @@
       answerOpen = !answerOpen;
       void (answerOpen ? hud.openAnswerDeck() : hud.closeAnswerDeck());
     }}
+    onPickClient={() => {
+      answerOpen = true;
+      void hud.openAnswerDeck();
+    }}
     onToggleClickThrough={() => void hud.toggleClickThrough()}
     onOpenSettings={() => void hud.toggleSettings()}
     onOpenUpdateSettings={() => void hud.toggleSettings(true, 'about')}
@@ -561,7 +591,19 @@
     onDismissFeedback={dismissFeedback}
   />
 {:else if surface === 'answer'}
+  {#snippet clientBar()}
+    <ClientBar
+      client={settings.clientFile}
+      {clients}
+      {listening}
+      notes={callNotes}
+      onRefresh={() => void refreshClients()}
+      onSelect={(file) => void clientAction(hud.selectClient(file))}
+      onRetry={() => void clientAction(hud.retryCallNotes())}
+    />
+  {/snippet}
   <AnswerDeck
+    {clientBar}
     {platformOs}
     {settings}
     sessions={chatSessions}

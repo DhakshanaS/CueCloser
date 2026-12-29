@@ -16,6 +16,7 @@ use config::chats::{
 use config::secrets;
 use config::settings::{AppSettings, LlmProviderId, load_settings, save_settings};
 use copilot::auto_reply::AutoReply;
+use copilot::clients::{self, CallNotes};
 use copilot::kb::{self, KbStatus};
 use logger::LogEntry;
 use pipeline::{CaptureSummary, PipelineRuntime, PromptRunInput};
@@ -54,6 +55,7 @@ pub struct AppState {
     pub coordinator: WindowCoordinator,
     pub pipeline: Arc<PipelineRuntime>,
     pub auto_reply: Arc<AutoReply>,
+    pub call_notes: CallNotes,
     pub download_control: DownloadControl,
     pub active_download: AtomicBool,
     pub panic_generation: AtomicU64,
@@ -321,6 +323,7 @@ fn restart_listener_with(app: &AppHandle, state: &AppState, next: &AppSettings) 
         Err(err) => {
             warn!(error = %err, "voice listener restart failed");
             let _ = state.pipeline.stop_listening();
+            state.call_notes.finish(app);
             let _ = app.emit("hud:audio-error", &err);
             let _ = app.emit("hud:listening-changed", false);
         }
@@ -370,6 +373,7 @@ fn execute_panic_wipe(app: &AppHandle, state: &AppState) -> Result<HudVisibility
     // Drop queued audio instead of the graceful drain, which can send speech to a cloud STT.
     let _ = state.pipeline.abort_listening();
     state.auto_reply.stop(app);
+    state.call_notes.wipe();
     stop_auto_watch(app, state);
     state.pipeline.clear_history();
     if let Ok(mut chats) = state.chats.lock() {
@@ -539,9 +543,18 @@ fn start_listening(app: AppHandle, state: State<AppState>) -> Result<(), String>
         .lock()
         .map_err(|_| "settings lock poisoned".to_string())?
         .clone();
-    state
+    if !state.pipeline.is_listening() {
+        // A call whose listener ended by itself still gets its notes.
+        state.call_notes.finish(&app);
+        state.call_notes.begin(&settings);
+    }
+    if let Err(err) = state
         .pipeline
-        .start_listening(app.clone(), settings.clone())?;
+        .start_listening(app.clone(), settings.clone())
+    {
+        state.call_notes.finish(&app);
+        return Err(err);
+    }
     if let Err(err) = state
         .coordinator
         .open_answer_deck(&app, settings.window_gap_px)
@@ -590,9 +603,50 @@ async fn pick_sales_kb_dir(
 fn stop_listening(app: AppHandle, state: State<AppState>) -> Result<(), String> {
     state.pipeline.stop_listening()?;
     state.auto_reply.stop(&app);
+    state.call_notes.finish(&app);
     let _ = app.emit("hud:listening-changed", false);
     info!("live audio listening stopped");
     Ok(())
+}
+
+/// The client files in the `clients/` folder of the knowledge base.
+#[tauri::command]
+async fn list_clients(state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    let dir = state
+        .settings
+        .lock()
+        .map_err(|_| "settings lock poisoned".to_string())?
+        .sales_kb_dir
+        .clone();
+    Ok(clients::list(&kb::find_dir(&dir)?))
+}
+
+/// Picks the client of the next call. An empty name means no client.
+#[tauri::command]
+fn select_client(app: AppHandle, state: State<AppState>, file: String) -> Result<(), String> {
+    if !file.is_empty() && !clients::is_client_file(&file) {
+        return Err(format!("{file} is not a client file"));
+    }
+    if state.pipeline.is_listening() {
+        return Err("Stop listening first: a call keeps the client it started with".to_string());
+    }
+    let next = {
+        let mut settings = state
+            .settings
+            .lock()
+            .map_err(|_| "settings lock poisoned".to_string())?;
+        settings.client_file = file;
+        settings.clone()
+    };
+    save_settings(&app, &next)?;
+    let _ = app.emit("hud:settings-updated", &next);
+    Ok(())
+}
+
+/// Writes the notes of the last call again after an error.
+#[tauri::command]
+fn retry_call_notes(app: AppHandle, state: State<AppState>) -> Result<(), String> {
+    state.call_notes.retry(&app)
 }
 
 fn sync_active_chat_history(state: &AppState, store: &ChatStore) {
@@ -1371,7 +1425,22 @@ fn request_macos_permission(kind: String) -> Result<MacosPermissions, String> {
 #[tauri::command]
 fn quit_app(app: AppHandle, state: State<AppState>) {
     let _ = state.pipeline.stop_listening();
-    app.exit(0);
+    state.call_notes.finish(&app);
+    if !state.call_notes.is_saving() {
+        app.exit(0);
+        return;
+    }
+    // The notes of the call exist only in memory, so they are written before the app closes.
+    let _ = app.emit("hud:listening-changed", false);
+    tauri::async_runtime::spawn(async move {
+        let asked = std::time::Instant::now();
+        while app.state::<AppState>().call_notes.is_saving()
+            && asked.elapsed() < std::time::Duration::from_secs(30)
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        app.exit(0);
+    });
 }
 
 #[tauri::command]
@@ -1589,6 +1658,7 @@ pub fn run() {
                 coordinator,
                 pipeline,
                 auto_reply: Arc::default(),
+                call_notes: CallNotes::default(),
                 download_control: DownloadControl::default(),
                 active_download: AtomicBool::new(false),
                 panic_generation: AtomicU64::new(0),
@@ -1631,6 +1701,9 @@ pub fn run() {
             get_app_state,
             get_sales_kb_status,
             pick_sales_kb_dir,
+            list_clients,
+            select_client,
+            retry_call_notes,
             get_github_repo_stats,
             update_settings,
             reset_settings_to_defaults,

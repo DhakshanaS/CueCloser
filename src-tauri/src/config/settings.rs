@@ -88,6 +88,10 @@ pub struct AppSettings {
     /// The knowledge base folder. Empty: the `sales-kb` folder that comes with the app.
     #[serde(default)]
     pub sales_kb_dir: String,
+    /// The file in the `clients/` folder of the knowledge base for the next call, such as
+    /// `acme.md`. Empty: no client.
+    #[serde(default)]
+    pub client_file: String,
     pub ocr_prefer_text_fast_path: bool,
     pub live_watch_enabled: bool,
     pub live_watch_interval_ms: u32,
@@ -122,6 +126,7 @@ impl Default for AppSettings {
             live_captions: true,
             auto_reply: true,
             sales_kb_dir: String::new(),
+            client_file: String::new(),
             ocr_prefer_text_fast_path: true,
             live_watch_enabled: false,
             live_watch_interval_ms: 2500,
@@ -584,7 +589,7 @@ mod tests {
 
         let parsed: AppSettings = serde_json::from_value(value).expect("deserialize old settings");
         assert!(parsed.live_captions && parsed.auto_reply);
-        assert!(parsed.sales_kb_dir.is_empty());
+        assert!(parsed.sales_kb_dir.is_empty() && parsed.client_file.is_empty());
     }
 
     #[test]

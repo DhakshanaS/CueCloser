@@ -1,10 +1,12 @@
 pub mod gemini_live_worker;
 
+use crate::AppState;
 use crate::ai::providers::{ChatMessage, InferenceRequest};
 use crate::ai::router::{StreamDelta, run_with_failover};
 use crate::config::secrets;
 use crate::config::settings::{AppSettings, AudioSourceMode, SttEngineMode};
 use crate::copilot::auto_reply;
+use crate::copilot::clients::CallRecord;
 use crate::platform::traits::{
     AudioCapture, AudioChunk, AudioSourceKind, CaptureRect, CapturedFrame, OcrEngine, ScreenGrabber,
 };
@@ -17,7 +19,7 @@ use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::mpsc;
 use tracing::warn;
 
@@ -380,6 +382,9 @@ impl PipelineRuntime {
                         .collect();
                 let cache = Arc::clone(&self.asr_engine);
                 let models_dir = self.models_dir.clone();
+                let record = app
+                    .try_state::<AppState>()
+                    .and_then(|state| state.call_notes.current());
                 let task = tauri::async_runtime::spawn(async move {
                     let mode = settings.stt_engine;
                     let loaded = tokio::task::spawn_blocking(move || {
@@ -403,8 +408,9 @@ impl PipelineRuntime {
                     };
                     let emit_app = app.clone();
                     let live_captions = settings.live_captions;
-                    let emit: Emit =
-                        Arc::new(move |out| emit_worker_output(&emit_app, out, live_captions));
+                    let emit: Emit = Arc::new(move |out| {
+                        emit_worker_output(&emit_app, out, live_captions, record.as_deref());
+                    });
                     let lanes = Lanes::start(engine, &speakers, config, emit);
 
                     loop {
@@ -418,6 +424,9 @@ impl PipelineRuntime {
                                     active_channels = active_channels.saturating_sub(1);
                                     let _ = app.emit("hud:audio-error", format!("{}: {err}", source_error_label(src)));
                                     if active_channels == 0 {
+                                        if let Some(state) = app.try_state::<AppState>() {
+                                            state.call_notes.finish(&app);
+                                        }
                                         let _ = app.emit("hud:listening-changed", false);
                                         break;
                                     }
@@ -903,7 +912,12 @@ fn cached_engine(
 }
 
 /// Forwards what the streaming worker reports to the HUD.
-fn emit_worker_output(app: &AppHandle, out: WorkerOutput, live_captions: bool) {
+fn emit_worker_output(
+    app: &AppHandle,
+    out: WorkerOutput,
+    live_captions: bool,
+    record: Option<&CallRecord>,
+) {
     match out {
         WorkerOutput::Caption { speaker, text } => {
             auto_reply::caption(app, speaker);
@@ -949,6 +963,9 @@ fn emit_worker_output(app: &AppHandle, out: WorkerOutput, live_captions: bool) {
                     timestamp,
                 },
             );
+            if let Some(record) = record {
+                record.add(speaker, &text);
+            }
             auto_reply::turn_end(app, speaker, &text);
         }
         WorkerOutput::Error { speaker, message } => {

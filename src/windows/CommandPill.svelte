@@ -12,11 +12,13 @@
     MousePointerClick,
     Settings,
     Shield,
+    UserRound,
     X,
   } from 'lucide-svelte';
   import { handleDragRegionMouseDown } from '../lib/drag';
   import { getOsLabels } from '../lib/platform';
   import { errorNeedsSettingsAction } from '../lib/readiness';
+  import { clientName } from '../lib/clientName';
   import type { AppSettings, AppUpdateState, AudioSourceMode, StealthStatus } from '../lib/types';
 
   interface Props {
@@ -35,6 +37,8 @@
     onToggleMic: () => void;
     onCycleAudioMode: (mode: AudioSourceMode) => void;
     onToggleAnswer: () => void;
+    /** Opens the answer window, where the client is picked. */
+    onPickClient?: () => void;
     onToggleClickThrough: () => void;
     onOpenSettings: () => void;
     onOpenUpdateSettings?: () => void;
@@ -58,6 +62,7 @@
     onToggleMic,
     onCycleAudioMode,
     onToggleAnswer,
+    onPickClient = () => {},
     onToggleClickThrough,
     onOpenSettings,
     onOpenUpdateSettings = onOpenSettings,
@@ -180,6 +185,22 @@
           : settings.audioSourceMode === 'loopback'
             ? 'SYS'
             : 'MIC'}
+      </button>
+
+      <button
+        type="button"
+        onclick={onPickClient}
+        class="inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-[11px] transition-colors cursor-pointer hover:bg-white/10 {settings.clientFile
+          ? 'text-emerald-200'
+          : 'text-slate-400'}"
+        title={settings.clientFile
+          ? `Client of the call: ${clientName(settings.clientFile)}. Click to change it in the answer window`
+          : 'No client picked. Click to pick one in the answer window'}
+      >
+        <UserRound class="w-3.5 h-3.5 shrink-0" />
+        <span class="truncate max-w-[96px]">
+          {settings.clientFile ? clientName(settings.clientFile) : 'No client'}
+        </span>
       </button>
     </div>
 

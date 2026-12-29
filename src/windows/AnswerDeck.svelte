@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import {
     AlertCircle,
     ChevronLeft,
@@ -32,6 +33,8 @@
     activeIndex: number;
     liveTranscript: TranscriptLine | null;
     reply?: ReplyState;
+    /** The row that picks the client of the call. */
+    clientBar?: Snippet;
     listening?: boolean;
     voiceBlockedReason?: string | null;
     aiBlockedReason?: string | null;
@@ -64,6 +67,7 @@
     activeIndex,
     liveTranscript,
     reply = EMPTY_REPLY,
+    clientBar,
     listening = false,
     voiceBlockedReason = null,
     aiBlockedReason = null,
@@ -389,6 +393,8 @@
         </div>
       </div>
     {/if}
+
+    {@render clientBar?.()}
 
     <!-- Live Voice Captions Ticker -->
     {#if listening || liveTranscript}
