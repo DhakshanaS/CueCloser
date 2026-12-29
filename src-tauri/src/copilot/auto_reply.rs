@@ -24,8 +24,13 @@ use tracing::{info, warn};
 const DEBOUNCE: Duration = Duration::from_millis(500);
 /// Speech after the turn holds the request back, but never longer than this.
 const MAX_WAIT: Duration = Duration::from_secs(3);
-/// How much of the call goes into a request.
-const TRANSCRIPT_WINDOW: Duration = Duration::from_secs(90);
+/// A client turn that got no card is not answered any more after this time.
+const UNANSWERED_WINDOW: Duration = Duration::from_secs(90);
+/// Each request holds the whole call. When nobody said anything for this long, the next words
+/// belong to a new call, which must not see what another client said.
+const NEW_CALL_AFTER: Duration = Duration::from_secs(10 * 60);
+/// About 2 hours of talk. The oldest turns of a longer call are left out.
+const MAX_TRANSCRIPT_CHARS: usize = 100_000;
 /// A later card would come too late to read out.
 const CARD_TIMEOUT: Duration = Duration::from_secs(25);
 
@@ -119,15 +124,7 @@ impl AutoReply {
         }
         let now = Instant::now();
         let mut inner = self.lock();
-        inner.lines.push_back(Line {
-            at: now,
-            speaker,
-            text: text.to_string(),
-        });
-        let recent = |at: Instant| now.duration_since(at) <= TRANSCRIPT_WINDOW;
-        while inner.lines.front().is_some_and(|line| !recent(line.at)) {
-            inner.lines.pop_front();
-        }
+        inner.remember(now, speaker, text);
         if is_filler(text) {
             return;
         }
@@ -162,7 +159,7 @@ impl AutoReply {
         }
         inner
             .unanswered
-            .retain(|(at, _)| now.duration_since(*at) <= TRANSCRIPT_WINDOW);
+            .retain(|(at, _)| now.duration_since(*at) <= UNANSWERED_WINDOW);
         inner.must_finish = false;
         inner.seq += 1;
         inner.busy = true;
@@ -245,6 +242,24 @@ impl AutoReply {
 }
 
 impl Inner {
+    /// Adds a turn to the call.
+    fn remember(&mut self, now: Instant, speaker: Speaker, text: &str) {
+        let new_call = |last: &Line| now.duration_since(last.at) > NEW_CALL_AFTER;
+        if self.lines.back().is_some_and(new_call) {
+            self.lines.clear();
+            self.unanswered.clear();
+        }
+        self.lines.push_back(Line {
+            at: now,
+            speaker,
+            text: text.to_string(),
+        });
+        let mut chars: usize = self.lines.iter().map(|line| line.text.len()).sum();
+        while chars > MAX_TRANSCRIPT_CHARS && self.lines.len() > 1 {
+            chars -= self.lines.pop_front().map_or(0, |line| line.text.len());
+        }
+    }
+
     fn transcript(&self) -> String {
         let lines: Vec<String> = self
             .lines
@@ -513,6 +528,25 @@ mod tests {
             "Me: We help teams sell.\nClient: How much is it?"
         );
         assert_eq!(call.next(), None);
+    }
+
+    #[test]
+    fn the_whole_call_is_remembered_but_not_the_call_before() {
+        let start = Instant::now();
+        let mut call = Inner::default();
+        for minute in 0..60 {
+            let at = start + Duration::from_secs(minute * 60);
+            call.remember(at, Speaker::Client, &format!("minute {minute}"));
+        }
+        assert!(call.transcript().starts_with("Client: minute 0\n"));
+        assert!(call.transcript().ends_with("Client: minute 59"));
+
+        let next = start + Duration::from_secs(59 * 60) + NEW_CALL_AFTER * 2;
+        call.remember(next, Speaker::Client, "Hello?");
+        assert_eq!(call.transcript(), "Client: Hello?");
+
+        call.remember(next, Speaker::Me, &"a".repeat(MAX_TRANSCRIPT_CHARS));
+        assert!(!call.transcript().contains("Hello?"));
     }
 
     #[test]

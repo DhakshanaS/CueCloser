@@ -806,7 +806,7 @@
             </div>
             {#if openInfoKey === 'autoReply'}
               <p class="text-[10px] text-emerald-200/90 bg-emerald-500/10 rounded-lg px-2.5 py-1.5">
-                Each finished client turn sends the last 90 seconds of the call and your knowledge base to the active provider in AI Models. Works with TinyASR when the sound source is Both or Computer Speaker Only. The client's voice is never heard with Your Microphone Only.
+                Each finished client turn sends the whole call so far and your knowledge base to the active provider in AI Models. Works with TinyASR when the sound source is Both or Computer Speaker Only. The client's voice is never heard with Your Microphone Only. Stop listening after each call, so the next client's cards start fresh.
               </p>
             {/if}
             <div class="flex items-center gap-1.5">

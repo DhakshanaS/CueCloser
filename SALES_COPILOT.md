@@ -77,6 +77,8 @@ skipped. Set `SALESCOPILOT_TEST_WAV_ME` to a second clip for two people talking 
   switch: **Settings -> Audio & Speech -> Reply Cards**.
 - Only the streaming engine (TinyASR) sends turn ends, and the client is heard only with the
   audio source **Both** or **Computer Speaker Only**.
+- Every request holds the whole call since you started listening (at most about 2 hours). Stop
+  listening after each call: that forgets it. So does a silence of 10 minutes.
 - `copilot/kb.rs`: reads the whole `sales-kb/` folder again for each card and leaves out lines
   that still say `[fill in`. **Check** in Settings lists what is missing.
 - To use your own folder: **Settings -> Audio & Speech -> Browse**, then pick the top folder of
@@ -114,7 +116,7 @@ the folder and `SALESCOPILOT_TEST_CALLS` to a text file (one call per line, turn
 
 ## Privacy
 
-Speech recognition runs on your PC. Reply cards send the last 90 s of transcript and the whole
+Speech recognition runs on your PC. Reply cards send the whole call so far and the whole
 knowledge base (except `README.md` and `setup/`) to the AI provider you choose. Cards and
 transcripts are not saved.
 Check whether your jurisdiction or client contracts require notice before transcribing calls.

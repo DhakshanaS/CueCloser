@@ -7,7 +7,7 @@ Suggests what to ask next when the client finished a point without a question.
 | Source | File | Section | Why |
 |---|---|---|---|
 | KB | `references/discovery-questions.md` | all | questions to cover |
-| Live | transcript | last ~90 s | what is already answered |
+| Live | transcript | whole call so far | what is already answered |
 
 ## Process
 
