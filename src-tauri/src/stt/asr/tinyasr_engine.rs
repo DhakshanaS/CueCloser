@@ -54,15 +54,14 @@ impl AsrEngine for TinyAsrEngine {
         let session = tinyasr::Session::new(&self.models, lang, options)?;
         Ok(Box::new(TinyAsrSession {
             session,
-            reported_until_s: 0.0,
+            reported: Reported::default(),
         }))
     }
 }
 
 struct TinyAsrSession<'m> {
     session: tinyasr::Session<'m>,
-    /// Words up to here belong to turns that were already reported.
-    reported_until_s: f32,
+    reported: Reported,
 }
 
 fn words_text(words: &[tinyasr::Word]) -> String {
@@ -84,15 +83,80 @@ fn last_end(words: &[tinyasr::Word]) -> Option<f32> {
     words.last().map(|w| w.end)
 }
 
-/// Maps tinyasr events onto engine-neutral ones, without words from before `reported_until_s`.
-fn map_events(events: Vec<tinyasr::Event>, reported_until_s: f32) -> Vec<AsrEvent> {
-    // A word's times move a little between passes, so its middle decides.
-    let is_new = |w: &tinyasr::Word| (w.start + w.end) / 2.0 > reported_until_s;
+/// Words that a finished turn already holds. The engine ends a turn before it commits the last
+/// sentence, so those words come again, sometimes corrected, together with new ones.
+#[derive(Default)]
+struct Reported {
+    until_s: f32,
+    /// The words of the turn that were not committed when it ended.
+    words: Vec<String>,
+    /// Uncommitted words now.
+    open: Vec<String>,
+}
+
+fn plain(word: &str) -> String {
+    word.chars()
+        .filter(|c| c.is_alphanumeric())
+        .collect::<String>()
+        .to_lowercase()
+}
+
+impl Reported {
+    fn turn_ended(&mut self, until_s: f32) {
+        self.until_s = self.until_s.max(until_s);
+        self.words = self.open.clone();
+    }
+
+    /// Removes the reported words from the start of `words`. Word times alone can't tell: near
+    /// the end of a turn they are off by up to half a second.
+    fn strip(&mut self, words: &mut Vec<tinyasr::Word>, committed: bool) {
+        if self.words.is_empty() {
+            return;
+        }
+        let old: Vec<String> = words
+            .iter()
+            .take_while(|w| (w.start + w.end) / 2.0 <= self.until_s)
+            .map(|w| plain(&w.text))
+            .collect();
+        let (again, covered) = matching_start(&old, &self.words);
+        // Words after the last match were corrected: as many new words stand for them.
+        let corrected = (self.words.len() - covered).min(old.len() - again);
+        words.drain(..again + corrected);
+        if committed {
+            self.words.drain(..covered + corrected);
+        }
+    }
+}
+
+/// Aligns two word lists (longest common subsequence) and returns how many words of each the
+/// alignment covers.
+fn matching_start(new: &[String], reported: &[String]) -> (usize, usize) {
+    let mut best = (0, 0, 0);
+    let mut previous = vec![0usize; reported.len() + 1];
+    for (i, word) in new.iter().enumerate() {
+        let mut row = vec![0usize; reported.len() + 1];
+        for (j, other) in reported.iter().enumerate() {
+            row[j + 1] = if word == other {
+                previous[j] + 1
+            } else {
+                row[j].max(previous[j + 1])
+            };
+            if row[j + 1] > best.0 {
+                best = (row[j + 1], i + 1, j + 1);
+            }
+        }
+        previous = row;
+    }
+    (best.1, best.2)
+}
+
+/// Maps tinyasr events onto engine-neutral ones, without the words of reported turns.
+fn map_events(events: Vec<tinyasr::Event>, reported: &mut Reported) -> Vec<AsrEvent> {
     events
         .into_iter()
         .filter_map(|e| match e {
             tinyasr::Event::Commit(mut words) => {
-                words.retain(is_new);
+                reported.strip(&mut words, true);
                 Some(AsrEvent::Commit {
                     text: words_text(&words),
                     end_s: last_end(&words),
@@ -101,7 +165,8 @@ fn map_events(events: Vec<tinyasr::Event>, reported_until_s: f32) -> Vec<AsrEven
             tinyasr::Event::Partial { open, tail } => {
                 let mut all = open;
                 all.extend(tail);
-                all.retain(is_new);
+                reported.open = all.iter().map(|w| plain(&w.text)).collect();
+                reported.strip(&mut all, false);
                 Some(AsrEvent::Partial {
                     text: words_text(&all),
                     end_s: last_end(&all),
@@ -116,15 +181,15 @@ fn map_events(events: Vec<tinyasr::Event>, reported_until_s: f32) -> Vec<AsrEven
 
 impl StreamingAsr for TinyAsrSession<'_> {
     fn push(&mut self, pcm_16k: &[f32]) -> Vec<AsrEvent> {
-        map_events(self.session.push(pcm_16k), self.reported_until_s)
+        map_events(self.session.push(pcm_16k), &mut self.reported)
     }
 
     fn finish(&mut self) -> Vec<AsrEvent> {
-        map_events(self.session.finish(), self.reported_until_s)
+        map_events(self.session.finish(), &mut self.reported)
     }
 
     fn turn_reported_until(&mut self, end_s: f32) {
-        self.reported_until_s = self.reported_until_s.max(end_s);
+        self.reported.turn_ended(end_s);
     }
 
     fn set_bias_terms(&mut self, terms: &[String]) {
@@ -162,7 +227,7 @@ mod tests {
                 tinyasr::Event::Eou { at: 1.7, p: 0.8 },
                 tinyasr::Event::Replace(vec![]),
             ],
-            0.0,
+            &mut Reported::default(),
         );
         assert_eq!(
             out,
@@ -180,31 +245,57 @@ mod tests {
         );
     }
 
+    /// The words of `next` that are still new after a turn that ended with `shown`.
+    fn left_over(shown: &str, next: &str, until_s: f32) -> (String, String) {
+        let spoken = |text: &str| -> Vec<tinyasr::Word> {
+            text.split(' ')
+                .enumerate()
+                .map(|(i, t)| w(t, (i + 1) as f32, false))
+                .collect()
+        };
+        let partial = |text: &str| tinyasr::Event::Partial {
+            open: spoken(text),
+            tail: vec![],
+        };
+        let mut reported = Reported::default();
+        map_events(vec![partial(shown)], &mut reported);
+        reported.turn_ended(until_s);
+        let mut texts = map_events(
+            vec![partial(next), tinyasr::Event::Commit(spoken(next))],
+            &mut reported,
+        )
+        .into_iter()
+        .map(|e| match e {
+            AsrEvent::Partial { text, .. } | AsrEvent::Commit { text, .. } => text,
+            AsrEvent::EndOfTurn { .. } => unreachable!(),
+        });
+        (texts.next().unwrap(), texts.next().unwrap())
+    }
+
     #[test]
-    fn words_of_a_reported_turn_do_not_come_back() {
-        let out = map_events(
-            vec![
-                tinyasr::Event::Commit(vec![w("What", 0.5, false), w("cost?", 1.0, false)]),
-                tinyasr::Event::Partial {
-                    open: vec![w("cost?", 1.02, false), w("And", 1.5, false)],
-                    tail: vec![],
-                },
-            ],
-            1.0,
-        );
-        assert_eq!(
-            out,
-            vec![
-                AsrEvent::Commit {
-                    text: String::new(),
-                    end_s: None
-                },
-                AsrEvent::Partial {
-                    text: "And".into(),
-                    end_s: Some(1.5)
-                },
-            ]
-        );
+    fn a_reported_turn_does_not_come_back_and_no_new_word_is_lost() {
+        for (shown, next, new) in [
+            ("What does it cost", "What does it cost?", ""),
+            // Corrected words are not new.
+            ("it is pretty simply", "It is pretty simple.", ""),
+            (
+                "who handles the support for team",
+                "Who handles support for team?",
+                "",
+            ),
+            // Said before the turn ended, but not in it yet.
+            (
+                "you are only reacting",
+                "you are only reacting to it.",
+                "to it.",
+            ),
+            ("reacting to it", "reacting to it. What I", "What I"),
+        ] {
+            let got = left_over(shown, next, 20.0);
+            assert_eq!(got, (new.to_string(), new.to_string()), "{next}");
+        }
+        // The next turn may repeat a word.
+        assert_eq!(left_over("is it", "is it is it", 2.0).0, "is it");
     }
 
     /// Reads a 16 kHz mono 16-bit PCM WAV.
@@ -279,6 +370,72 @@ mod tests {
         );
         let expected = number("SALESCOPILOT_TEST_TURNS", 2);
         assert_eq!(turns.len(), expected, "{turns:?}");
+    }
+
+    /// Live-speed check with the real model and the real lane: does it keep up without skipping
+    /// sound? Takes as long as the clip. Set SALESCOPILOT_TEST_MODELS and SALESCOPILOT_TEST_WAV,
+    /// and SALESCOPILOT_TEST_BUSY for a number of threads that keep the CPU busy.
+    #[test]
+    #[ignore]
+    fn real_model_keeps_up_with_live_speech() {
+        use super::super::Speaker;
+        use super::super::worker::{Lanes, WorkerConfig, WorkerOutput};
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::{Arc, Mutex};
+        use std::time::{Duration, Instant};
+        let models = std::env::var("SALESCOPILOT_TEST_MODELS").expect("SALESCOPILOT_TEST_MODELS");
+        let wav = std::env::var("SALESCOPILOT_TEST_WAV").expect("SALESCOPILOT_TEST_WAV");
+        let number = |name: &str, or: usize| {
+            std::env::var(name)
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(or)
+        };
+        let engine = TinyAsrEngine::load(std::path::Path::new(&models), 2).expect("load");
+        let audio = read_wav_16k(std::path::Path::new(&wav));
+        let done = AtomicBool::new(false);
+        let errors = Arc::new(Mutex::new(Vec::new()));
+        std::thread::scope(|scope| {
+            for _ in 0..number("SALESCOPILOT_TEST_BUSY", 0) {
+                scope.spawn(|| while !done.load(Ordering::Relaxed) {});
+            }
+            let started = Instant::now();
+            let sink = Arc::clone(&errors);
+            let config = WorkerConfig {
+                lang: "en".into(),
+                turn: super::super::TurnConfig::from_pause_ms(400),
+                bias_terms: vec![],
+            };
+            let lanes = Lanes::start(
+                Arc::new(engine),
+                &[Speaker::Client],
+                config,
+                Arc::new(move |out| match out {
+                    WorkerOutput::TurnEnd { text, .. } => {
+                        println!("  {:.1}s: {text}", started.elapsed().as_secs_f32());
+                    }
+                    WorkerOutput::Error { message, .. } => {
+                        println!("  {:.1}s ERROR {message}", started.elapsed().as_secs_f32());
+                        sink.lock().unwrap().push(message);
+                    }
+                    WorkerOutput::Caption { .. } => {}
+                }),
+            );
+            for (i, chunk) in audio.chunks(160).enumerate() {
+                let due = Duration::from_millis(10 * i as u64);
+                std::thread::sleep(due.saturating_sub(started.elapsed()));
+                lanes.push(Speaker::Client, chunk.to_vec());
+            }
+            let stopping = Instant::now();
+            lanes.stop();
+            println!(
+                "  finished {:.1}s after the clip",
+                stopping.elapsed().as_secs_f32()
+            );
+            done.store(true, Ordering::Relaxed);
+        });
+        let errors = errors.lock().unwrap();
+        assert!(errors.is_empty(), "{errors:?}");
     }
 
     #[test]

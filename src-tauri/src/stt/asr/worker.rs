@@ -254,15 +254,17 @@ fn run_lane(
                 feed(&mut *session, &mut tracker, &emit, speaker, &samples);
             }
             Ok(LaneMsg::Stop) | Err(RecvTimeoutError::Disconnected) => break,
-            Err(RecvTimeoutError::Timeout) => {}
-        }
-        let quiet = last_audio.elapsed();
-        if quiet >= SILENCE_FILL_AFTER {
-            let n =
-                ((quiet.as_secs_f64() * f64::from(ASR_SAMPLE_RATE)) as usize).min(MAX_FILL_SAMPLES);
-            let silence = vec![0.0f32; n];
-            last_audio = Instant::now();
-            feed(&mut *session, &mut tracker, &emit, speaker, &silence);
+            // Only a source with nothing waiting is silent. After a slow step, sound is waiting:
+            // silence added then would cut words apart and make the lane fall further behind.
+            Err(RecvTimeoutError::Timeout) => {
+                let quiet = last_audio.elapsed();
+                if quiet >= SILENCE_FILL_AFTER {
+                    let n = ((quiet.as_secs_f64() * f64::from(ASR_SAMPLE_RATE)) as usize)
+                        .min(MAX_FILL_SAMPLES);
+                    last_audio = Instant::now();
+                    feed(&mut *session, &mut tracker, &emit, speaker, &vec![0.0; n]);
+                }
+            }
         }
     }
 
@@ -394,19 +396,19 @@ mod tests {
     }
 
     /// Takes far longer than real time, and says how much audio it heard.
-    struct SlowEngine(Arc<AtomicUsize>);
-    struct SlowSession(Arc<AtomicUsize>);
+    struct SlowEngine(Arc<AtomicUsize>, Duration);
+    struct SlowSession(Arc<AtomicUsize>, Duration);
     impl AsrEngine for SlowEngine {
         fn name(&self) -> &'static str {
             "slow"
         }
         fn new_session<'a>(&'a self, _: &str) -> Result<Box<dyn StreamingAsr + 'a>, String> {
-            Ok(Box::new(SlowSession(Arc::clone(&self.0))))
+            Ok(Box::new(SlowSession(Arc::clone(&self.0), self.1)))
         }
     }
     impl StreamingAsr for SlowSession {
         fn push(&mut self, pcm: &[f32]) -> Vec<AsrEvent> {
-            std::thread::sleep(Duration::from_millis(100));
+            std::thread::sleep(self.1);
             self.0.fetch_add(pcm.len(), Ordering::AcqRel);
             vec![AsrEvent::Partial {
                 text: "x".repeat(self.0.load(Ordering::Acquire) / 1600),
@@ -422,7 +424,7 @@ mod tests {
     fn a_slow_engine_skips_old_audio_and_says_so() {
         let (emit, seen) = collect();
         let heard = Arc::new(AtomicUsize::new(0));
-        let engine = Arc::new(SlowEngine(Arc::clone(&heard)));
+        let engine = Arc::new(SlowEngine(Arc::clone(&heard), Duration::from_millis(100)));
         let lanes = Lanes::start(engine, &[Speaker::Client], config(), emit);
         for _ in 0..200 {
             lanes.push(Speaker::Client, vec![0.3; 1600]); // 20 s in all
@@ -438,9 +440,22 @@ mod tests {
     }
 
     #[test]
+    fn a_slow_step_does_not_add_silence_to_the_speech() {
+        let (emit, _seen) = collect();
+        let heard = Arc::new(AtomicUsize::new(0));
+        let engine = Arc::new(SlowEngine(Arc::clone(&heard), Duration::from_millis(200)));
+        let lanes = Lanes::start(engine, &[Speaker::Client], config(), emit);
+        for _ in 0..5 {
+            lanes.push(Speaker::Client, vec![0.3; 1600]);
+        }
+        lanes.stop();
+        assert_eq!(heard.load(Ordering::Acquire), 5 * 1600);
+    }
+
+    #[test]
     fn dropped_lanes_say_nothing_more() {
         let (emit, seen) = collect();
-        let engine = Arc::new(SlowEngine(Arc::default()));
+        let engine = Arc::new(SlowEngine(Arc::default(), Duration::from_millis(100)));
         let lanes = Lanes::start(engine, &[Speaker::Client], config(), emit);
         for _ in 0..30 {
             lanes.push(Speaker::Client, vec![0.3; 1600]);

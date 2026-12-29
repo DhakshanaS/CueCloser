@@ -61,8 +61,11 @@ Real-model check (needs the model files):
 ```powershell
 $env:SALESCOPILOT_TEST_MODELS="C:\path\to\models"   # folder that holds tinyasr\*.tzf etc.
 $env:SALESCOPILOT_TEST_WAV="C:\path\to\clip-16k-mono.wav"
-cd src-tauri; cargo test --release --lib real_model -- --ignored --nocapture
+cd src-tauri; cargo test --release --lib real_model_turns -- --ignored --nocapture
 ```
+
+`real_model_keeps_up` plays a clip at live speed through the real worker and fails when sound is
+skipped. Set `SALESCOPILOT_TEST_BUSY=6` to keep the CPU busy meanwhile.
 
 ## Reply cards (Phases 3 and 4)
 
