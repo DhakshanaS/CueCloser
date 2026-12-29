@@ -374,7 +374,8 @@ mod tests {
 
     /// Live-speed check with the real model and the real lane: does it keep up without skipping
     /// sound? Takes as long as the clip. Set SALESCOPILOT_TEST_MODELS and SALESCOPILOT_TEST_WAV,
-    /// and SALESCOPILOT_TEST_BUSY for a number of threads that keep the CPU busy.
+    /// SALESCOPILOT_TEST_WAV_ME for a second person who talks at the same time, and
+    /// SALESCOPILOT_TEST_BUSY for a number of threads that keep the CPU busy.
     #[test]
     #[ignore]
     fn real_model_keeps_up_with_live_speech() {
@@ -393,6 +394,10 @@ mod tests {
         };
         let engine = TinyAsrEngine::load(std::path::Path::new(&models), 2).expect("load");
         let audio = read_wav_16k(std::path::Path::new(&wav));
+        let me = std::env::var("SALESCOPILOT_TEST_WAV_ME").ok();
+        let me = me.map(|wav| read_wav_16k(std::path::Path::new(&wav)));
+        let speakers = [Speaker::Client, Speaker::Me];
+        let speakers = &speakers[..if me.is_some() { 2 } else { 1 }];
         let done = AtomicBool::new(false);
         let errors = Arc::new(Mutex::new(Vec::new()));
         std::thread::scope(|scope| {
@@ -408,11 +413,12 @@ mod tests {
             };
             let lanes = Lanes::start(
                 Arc::new(engine),
-                &[Speaker::Client],
+                speakers,
                 config,
                 Arc::new(move |out| match out {
-                    WorkerOutput::TurnEnd { text, .. } => {
-                        println!("  {:.1}s: {text}", started.elapsed().as_secs_f32());
+                    WorkerOutput::TurnEnd { speaker, text, .. } => {
+                        let at = started.elapsed().as_secs_f32();
+                        println!("  {at:.1}s {speaker:?}: {text}");
                     }
                     WorkerOutput::Error { message, .. } => {
                         println!("  {:.1}s ERROR {message}", started.elapsed().as_secs_f32());
@@ -425,6 +431,9 @@ mod tests {
                 let due = Duration::from_millis(10 * i as u64);
                 std::thread::sleep(due.saturating_sub(started.elapsed()));
                 lanes.push(Speaker::Client, chunk.to_vec());
+                if let Some(chunk) = me.as_ref().and_then(|me| me.chunks(160).nth(i)) {
+                    lanes.push(Speaker::Me, chunk.to_vec());
+                }
             }
             let stopping = Instant::now();
             lanes.stop();

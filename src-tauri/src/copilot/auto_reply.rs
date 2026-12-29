@@ -640,4 +640,57 @@ mod tests {
                 .contains(&"shared/pricing.yaml#pro".to_string())
         );
     }
+
+    /// Prints the cards a knowledge base gives, through the Claude Code sign-in on this PC. Set
+    /// SALESCOPILOT_TEST_KB to its folder and SALESCOPILOT_TEST_CALLS to a text file with one
+    /// call per line, its turns separated by " | ": `Me: How do you hire? | Client: Referrals.`
+    #[tokio::test]
+    #[ignore = "needs Claude Code installed and signed in"]
+    async fn live_cards_from_a_folder() {
+        let folder = std::env::var("SALESCOPILOT_TEST_KB").expect("SALESCOPILOT_TEST_KB");
+        let calls = std::env::var("SALESCOPILOT_TEST_CALLS").expect("SALESCOPILOT_TEST_CALLS");
+        let calls = std::fs::read_to_string(calls).expect("calls file");
+        let settings = AppSettings {
+            sales_kb_dir: folder,
+            routes: vec![ProviderRoute {
+                provider: LlmProviderId::ClaudeCode,
+                model: "haiku".to_string(),
+                base_url: None,
+                enabled: true,
+            }],
+            ..Default::default()
+        };
+        let client = reqwest::Client::new();
+        let cards = calls.lines().filter(|l| !l.trim().is_empty()).map(|call| {
+            let (settings, client) = (&settings, &client);
+            async move {
+                let last = call.rsplit("Client: ").next().unwrap_or(call);
+                let question = Question {
+                    seq: 1,
+                    transcript: call.replace(" | ", "\n"),
+                    client_turn: last.trim().to_string(),
+                };
+                (call, make_card(client, settings, &question).await)
+            }
+        });
+        use futures_util::StreamExt;
+        let mut cards = futures_util::stream::iter(cards).buffered(3);
+        let mut failed = 0;
+        while let Some((call, made)) = cards.next().await {
+            println!("\n> {call}");
+            match made.map(|m| m.card) {
+                Ok(Some(card)) => {
+                    println!("  {:?} {:?} {:?}", card.card, card.sources, card.blocked);
+                    for bullet in card.bullets {
+                        println!("  {:>2} words: {bullet}", bullet.split_whitespace().count());
+                    }
+                }
+                other => {
+                    failed += 1;
+                    println!("  NO CARD {other:?}");
+                }
+            }
+        }
+        assert_eq!(failed, 0);
+    }
 }

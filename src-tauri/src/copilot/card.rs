@@ -8,8 +8,9 @@ use serde_json::{Value, json};
 use std::fmt::Write as _;
 
 const BULLETS: usize = 3;
-const PRICE_BLOCKED: &str = "Price not in KB: offer to confirm";
-const NUMBER_BLOCKED: &str = "Number not in KB: offer to follow up";
+// Said aloud like any other bullet, so these are sentences for the client, not notes.
+const PRICE_BLOCKED: &str = "I'll confirm the exact price by email today.";
+const NUMBER_BLOCKED: &str = "I'll confirm that detail by email today.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -63,10 +64,10 @@ pub fn system_prompt(kb: &KnowledgeBase) -> String {
          - Reply with one JSON object and nothing else, for example: \
          {\"card\":\"next_q\",\"bullets\":[\"...\",\"...\",\"...\"],\"sources\":[\"shared/offerings.md\"]}\n\
          - `card` is one of: answer, pricing, objection, next_q. `bullets` holds exactly 3 texts \
-         of at most 12 words each. When the client asked nothing, use next_q and give 3 \
-         questions to ask.\n\
-         - Use only facts from these files and the call. When the answer is not there, say so \
-         in one bullet and offer to follow up.\n\
+         of at most 12 words each. Never leave it empty: when the client asked nothing, use next_q.\n\
+         - Use only facts from these files and the call. When the answer is not there, offer \
+         to follow up in one bullet.\n\
+         - Where CLAUDE.md or a stage file says how to word a card, follow it.\n\
          - Write every price, percentage and count in digits, and copy prices exactly with \
          their currency and billing period. Never calculate a new price.\n\
          - `sources` holds file paths from the KB folder, and `shared/pricing.yaml#<id>` for prices.\n\

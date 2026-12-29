@@ -65,7 +65,8 @@ cd src-tauri; cargo test --release --lib real_model_turns -- --ignored --nocaptu
 ```
 
 `real_model_keeps_up` plays a clip at live speed through the real worker and fails when sound is
-skipped. Set `SALESCOPILOT_TEST_BUSY=6` to keep the CPU busy meanwhile.
+skipped. Set `SALESCOPILOT_TEST_WAV_ME` to a second clip for two people talking at once, and
+`SALESCOPILOT_TEST_BUSY=6` to keep the CPU busy meanwhile.
 
 ## Reply cards (Phases 3 and 4)
 
@@ -92,7 +93,11 @@ skipped. Set `SALESCOPILOT_TEST_BUSY=6` to keep the CPU busy meanwhile.
 - Every AI request is logged in `%LOCALAPPDATA%\dev.opencluely.app\logs\opencluely.log` with
   provider, model, HTTP status and request id, never the key. Gemini Live audio sessions are not.
 
-Real card through Claude Code: `cargo test --lib live_card -- --ignored --nocapture`
+Real card through Claude Code: `cargo test --lib live_card_from -- --ignored --nocapture`
+
+To see the cards your own folder gives for a list of client lines, set `SALESCOPILOT_TEST_KB` to
+the folder and `SALESCOPILOT_TEST_CALLS` to a text file (one call per line, turns separated by
+` | `), then run `cargo test --lib live_cards_from -- --ignored --nocapture`.
 
 ## Knowledge base
 
