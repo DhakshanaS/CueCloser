@@ -5,30 +5,50 @@ import {
   checkVoiceReadiness,
   errorNeedsSettingsAction,
 } from './readiness';
-import type { WhisperModelSpec } from './types';
+import type { AsrModelSpec } from './types';
 
-function makeModels(installed: boolean): WhisperModelSpec[] {
+function makeModels(installed: boolean): AsrModelSpec[] {
   return [
     {
-      id: 'small.q5_0',
-      filename: 'ggml-small-q5_0.bin',
-      url: 'https://example.com/small.bin',
-      approxMb: 190,
+      id: 'tinyasr:en-ru-uk',
+      engine: 'tinyasr',
+      label: 'TinyASR en-ru-uk (INT4)',
+      languages: 'en, ru, uk',
+      approxMb: 38,
       installed,
+      available: true,
+    },
+    {
+      id: 'moonshine:streaming-tiny',
+      engine: 'moonshine_streaming',
+      label: 'Moonshine Streaming tiny (English)',
+      languages: 'en',
+      approxMb: 0,
+      installed: false,
+      available: false,
     },
   ];
 }
 
 describe('feature readiness checks', () => {
-  it('flags missing local whisper model and clears once installed', () => {
+  it('flags a missing TinyASR model and clears once installed', () => {
     const s = structuredClone(defaultSettings);
+    expect(s.sttEngine).toBe('tinyasr');
     const missing = checkVoiceReadiness(s, {}, makeModels(false));
     expect(missing.ready).toBe(false);
     expect(missing.shortReason).toContain('not downloaded');
-    expect(missing.message).toContain('small.q5_0');
+    expect(missing.message).toContain('TinyASR');
 
     const ready = checkVoiceReadiness(s, {}, makeModels(true));
     expect(ready.ready).toBe(true);
+  });
+
+  it('explains that Moonshine is not built in yet', () => {
+    const s = structuredClone(defaultSettings);
+    s.sttEngine = 'moonshine_streaming';
+    const blocked = checkVoiceReadiness(s, {}, makeModels(true));
+    expect(blocked.ready).toBe(false);
+    expect(blocked.message).toContain('TinyASR');
   });
 
   it('flags missing cloud voice STT API keys', () => {
@@ -53,7 +73,7 @@ describe('feature readiness checks', () => {
     expect(checkVoiceReadiness(s, { gemini: true }, []).ready).toBe(true);
   });
 
-  it('requires API key for default Gemini unless Ollama or custom route is configured', () => {
+  it('requires API key for default Gemini unless a custom route is configured', () => {
     const s = structuredClone(defaultSettings);
     const missing = checkAiReadiness(s, {});
     expect(missing.ready).toBe(false);
@@ -61,12 +81,13 @@ describe('feature readiness checks', () => {
 
     expect(checkAiReadiness(s, { gemini: true }).ready).toBe(true);
 
-    const ollamaSettings = structuredClone(defaultSettings);
-    ollamaSettings.routes = ollamaSettings.routes.map((r) => ({
+    const customSettings = structuredClone(defaultSettings);
+    customSettings.routes = customSettings.routes.map((r) => ({
       ...r,
-      enabled: r.provider === 'ollama',
+      enabled: r.provider === 'custom',
+      baseUrl: r.provider === 'custom' ? 'https://api.deepseek.com' : r.baseUrl,
     }));
-    expect(checkAiReadiness(ollamaSettings, {}).ready).toBe(true);
+    expect(checkAiReadiness(customSettings, {}).ready).toBe(true);
 
     // Setting ANY LLM key (e.g. Gemini) never blocks AI features even if another route was toggled active.
     const groqSelected = structuredClone(defaultSettings);

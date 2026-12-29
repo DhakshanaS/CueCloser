@@ -119,14 +119,6 @@ export const PROVIDER_PRESETS: readonly ProviderPresetMeta[] = [
     hint: 'Deep coding and system design reasoning.',
   },
   {
-    id: 'ollama',
-    name: 'Ollama (Local)',
-    defaultModel: 'qwen2.5-coder:7b',
-    requiresKey: false,
-    defaultBaseUrl: 'http://127.0.0.1:11434',
-    hint: '100% offline local inference with zero API keys.',
-  },
-  {
     id: 'custom',
     name: 'OpenAI-Compatible',
     defaultModel: 'llama-3.3-70b-instruct',

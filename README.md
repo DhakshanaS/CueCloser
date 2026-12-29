@@ -1,3 +1,8 @@
+> **Sales Copilot fork.** This branch turns OpenCluely V2 into a live sales-call assistant:
+> streaming on-device speech recognition (TinyASR), Client/Me speaker tags, and (soon) reply
+> cards from your own knowledge base. See [SALES_COPILOT.md](SALES_COPILOT.md) for status,
+> build steps and licences. The rest of this README describes upstream OpenCluely.
+
 <div align="center">
 
 <p>

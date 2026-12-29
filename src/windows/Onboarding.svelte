@@ -381,7 +381,7 @@
                 <div class="rounded-xl border border-cyan-400/20 bg-cyan-500/[0.05] p-3 space-y-1.5">
                   <AudioLines class="w-4 h-4 text-cyan-300" />
                   <div class="text-[11px] font-semibold text-slate-100">Invisible Audio Input</div>
-                  <div class="text-[10px] text-slate-400 leading-snug">Silent mic + speaker loopback capture offline via Whisper with zero cloud keys.</div>
+                  <div class="text-[10px] text-slate-400 leading-snug">Mic (Me) + speaker loopback (Client) transcribed on your PC as people speak.</div>
                 </div>
                 <div class="rounded-xl border border-emerald-400/20 bg-emerald-500/[0.05] p-3 space-y-1.5">
                   <EyeOff class="w-4 h-4 text-emerald-300" />
@@ -421,7 +421,7 @@
                   { id: 'gemini', title: 'Google Gemini', sub: 'Fastest multimodal · Free tier' },
                   { id: 'groq', title: 'Groq', sub: 'Ultra-low latency Llama / Whisper' },
                   { id: 'openrouter', title: 'OpenRouter', sub: 'All models via single key' },
-                  { id: 'ollama', title: 'Local Ollama', sub: '100% offline · No API key' },
+                  { id: 'anthropic', title: 'Anthropic Claude', sub: 'Fast, grounded reply cards' },
                 ] as item (item.id)}
                   <button
                     type="button"
@@ -452,11 +452,6 @@
                 {/each}
               </div>
 
-              {#if activeProvider === 'ollama'}
-                <div class="rounded-xl border border-white/10 bg-black/30 px-3.5 py-3 text-[11px] text-slate-300">
-                  No API key needed. Connects directly to local Ollama at <span class="font-mono text-emerald-300">http://127.0.0.1:11434</span>.
-                </div>
-              {:else}
                 <div class="rounded-xl border border-white/10 bg-black/30 p-3.5 space-y-2">
                   <div class="flex items-center justify-between text-[11px]">
                     <span class="inline-flex items-center gap-1.5 font-medium text-slate-200 capitalize">
@@ -516,15 +511,14 @@
                     </div>
                   {/if}
                 </div>
-              {/if}
             </div>
           {:else}
             <div class="space-y-3.5">
               <div class="flex items-start justify-between gap-3">
                 <div>
-                  <h1 class="text-lg font-semibold text-white">Offline Voice & Quick Shortcuts</h1>
+                  <h1 class="text-lg font-semibold text-white">Speech Engine & Quick Shortcuts</h1>
                   <p class="text-xs text-slate-400 mt-0.5">
-                    Pick your private offline speech model (no cloud key needed). Download or switch models anytime in Settings.
+                    Pick the speech engine that runs on your PC (no cloud key needed). Download its model or switch engines anytime in Settings -> Audio & Speech.
                   </p>
                 </div>
                 <div class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-cyan-500/15 border border-cyan-400/30">
@@ -534,16 +528,16 @@
 
               <div class="space-y-2">
                 {#each [
-                  { id: 'base.en.q5_1', title: 'Base English · Instant (~60 MB)', desc: 'Fastest startup and low memory usage on laptops.' },
-                  { id: 'small.q5_0', title: 'Small Multilingual · Recommended (~190 MB)', desc: 'Great accuracy for technical terms & interviews.' },
+                  { id: 'tinyasr', title: 'TinyASR en-ru-uk · Recommended (~38 MB)', desc: 'Streaming, with end-of-turn detection for instant reply cards.' },
+                  { id: 'moonshine_streaming', title: 'Moonshine Streaming tiny · English', desc: 'Arrives in Phase 2.' },
                 ] as model (model.id)}
                   <button
                     type="button"
                     onclick={() => {
                       draftEdited = true;
-                      draft.whisperModel = model.id as AppSettings['whisperModel'];
+                      draft.sttEngine = model.id as AppSettings['sttEngine'];
                     }}
-                    class="w-full rounded-xl border p-3 text-left text-xs transition-all cursor-pointer flex items-center justify-between gap-3 {draft.whisperModel === model.id
+                    class="w-full rounded-xl border p-3 text-left text-xs transition-all cursor-pointer flex items-center justify-between gap-3 {draft.sttEngine === model.id
                       ? 'border-cyan-400/55 bg-cyan-500/15 text-cyan-100'
                       : 'border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.07]'}"
                   >
@@ -551,7 +545,7 @@
                       <div class="font-semibold">{model.title}</div>
                       <div class="text-[10px] text-slate-400 mt-0.5">{model.desc}</div>
                     </div>
-                    {#if draft.whisperModel === model.id}
+                    {#if draft.sttEngine === model.id}
                       <CheckCircle2 class="w-4 h-4 text-cyan-300 shrink-0" />
                     {/if}
                   </button>

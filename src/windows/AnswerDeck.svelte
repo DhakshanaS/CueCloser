@@ -214,7 +214,7 @@
   // Append finalized microphone speech into the chat input box for effortless voice follow-ups.
   $effect(() => {
     const line = liveTranscript;
-    if (!line || !line.isFinal || line.speaker !== 'you') return;
+    if (!line || !line.isFinal || line.speaker !== 'me') return;
     if (line.id === lastDictatedId) return;
     lastDictatedId = line.id;
     const spoken = line.text.trim();
@@ -569,7 +569,7 @@
       <div class="px-3 py-1.5 border-b border-white/10 bg-cyan-950/30 text-[11px] flex items-center justify-between gap-2 shrink-0">
         <div class="flex items-center gap-2 min-w-0">
           <span class="font-mono uppercase text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-200 shrink-0 {listening ? 'led-pulse' : ''}">
-            {liveTranscript ? (liveTranscript.speaker === 'you' ? 'You' : 'Speaker') : `Mic · ${settings.audioSourceMode.toUpperCase()}`}
+            {liveTranscript ? (liveTranscript.speaker === 'me' ? 'Me' : 'Client') : `Mic · ${settings.audioSourceMode.toUpperCase()}`}
           </span>
           <!-- A live caption keeps its newest words visible: the RTL box cuts the start, <bdi> keeps the text LTR. -->
           <span

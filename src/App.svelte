@@ -23,8 +23,7 @@
     StreamDelta,
     TranscriptLine,
     TyperStatusPayload,
-    WhisperModelId,
-    WhisperModelSpec,
+    AsrModelSpec,
   } from './lib/types';
   import CommandPill from './windows/CommandPill.svelte';
   import AnswerDeck from './windows/AnswerDeck.svelte';
@@ -60,7 +59,7 @@
     summary: 'Initializing OS stealth...',
   });
   let apiKeysConfigured = $state<Record<string, boolean>>({});
-  let whisperModels = $state<WhisperModelSpec[]>([]);
+  let asrModels = $state<AsrModelSpec[]>([]);
   let downloadProgress = $state<ModelDownloadProgress | null>(null);
   let appLogs = $state<LogEntry[]>([]);
   let profile = $state<CandidateProfile>({ resumeSummary: '', targetRole: '', jobDescription: '' });
@@ -103,7 +102,7 @@
   let voiceRuntimeError = $state<string | null>(null);
   let lastVoiceConfigSig = '';
 
-  const voiceReadiness = $derived(checkVoiceReadiness(settings, apiKeysConfigured, whisperModels));
+  const voiceReadiness = $derived(checkVoiceReadiness(settings, apiKeysConfigured, asrModels));
   const aiReadiness = $derived(checkAiReadiness(settings, apiKeysConfigured));
   const voiceBlockedReason = $derived(
     bootLoaded ? (!voiceReadiness.ready ? voiceReadiness.message : voiceRuntimeError) : null
@@ -111,10 +110,9 @@
   const aiBlockedReason = $derived(bootLoaded && !aiReadiness.ready ? aiReadiness.message : null);
 
   $effect(() => {
-    const installed = whisperModels.find((m) => m.id === settings.whisperModel)?.installed ?? false;
+    const installed = asrModels.find((m) => m.engine === settings.sttEngine)?.installed ?? false;
     const sig = [
       settings.sttEngine,
-      settings.whisperModel,
       settings.geminiLiveModel,
       settings.audioSourceMode,
       installed,
@@ -317,7 +315,7 @@
       syncChatsFromBackend(boot.chats, boot.activeChatId);
       bootLoaded = true;
       if (surface === 'pill' || surface === 'answer' || surface === 'settings') {
-        whisperModels = await hud.listWhisperModels();
+        asrModels = await hud.listAsrModels();
       }
     } catch {
       // Ignore outside native Tauri context
@@ -365,8 +363,8 @@
         voiceRuntimeError = msg;
         showDropFeedback(msg);
       }),
-      hud.onWhisperModelsUpdated((models) => {
-        whisperModels = models;
+      hud.onAsrModelsUpdated((models) => {
+        asrModels = models;
       }),
       hud.onFeatureError((msg) => {
         showDropFeedback(msg);
@@ -499,7 +497,7 @@
           macosPermissions = await hud.checkMacosPermissions().catch(() => null);
         }
         if (surface === 'pill' || surface === 'answer' || surface === 'settings') {
-          whisperModels = await hud.listWhisperModels();
+          asrModels = await hud.listAsrModels();
         }
         if (surface === 'settings') {
           profile = await hud.getCandidateProfile();
@@ -556,7 +554,7 @@
     }
   }
 
-  async function handleDownloadWhisper(modelId: WhisperModelId) {
+  async function handleDownloadAsr(modelId: string) {
     downloadProgress = {
       modelId,
       downloadedBytes: 0,
@@ -565,10 +563,10 @@
       status: 'downloading',
     };
     try {
-      await hud.downloadWhisperModel(modelId, (prog) => {
+      await hud.downloadAsrModel(modelId, (prog) => {
         downloadProgress = prog;
       });
-      whisperModels = await hud.listWhisperModels();
+      asrModels = await hud.listAsrModels();
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       const cancelled = msg.toLowerCase().includes('cancel');
@@ -580,7 +578,7 @@
         status: cancelled ? 'cancelled' : 'error',
         error: cancelled ? null : msg,
       };
-      void hud.logFrontendEvent(cancelled ? 'INFO' : 'ERROR', 'whisper', `Download ${modelId}: ${msg}`);
+      void hud.logFrontendEvent(cancelled ? 'INFO' : 'ERROR', 'asr', `Download ${modelId}: ${msg}`);
     }
   }
 </script>
@@ -678,7 +676,7 @@
     {settings}
     {stealth}
     {apiKeysConfigured}
-    {whisperModels}
+    {asrModels}
     {downloadProgress}
     {profile}
     {githubStats}
@@ -699,17 +697,17 @@
     onSaveKey={(provider, key) =>
       void hud.setProviderApiKey(provider, key).then((keys) => (apiKeysConfigured = keys))}
     onVerifyKey={(provider, key, baseUrl) => hud.verifyProviderKey(provider, key, baseUrl)}
-    onDownloadWhisper={handleDownloadWhisper}
+    onDownloadAsr={handleDownloadAsr}
     onPauseDownload={() => {
       if (downloadProgress) downloadProgress = { ...downloadProgress, status: 'paused' };
-      void hud.pauseWhisperDownload();
+      void hud.pauseAsrDownload();
     }}
     onResumeDownload={() => {
       if (downloadProgress) downloadProgress = { ...downloadProgress, status: 'downloading' };
-      void hud.resumeWhisperDownload();
+      void hud.resumeAsrDownload();
     }}
     onCancelDownload={() => {
-      void hud.cancelWhisperDownload();
+      void hud.cancelAsrDownload();
     }}
     onRefreshLogs={() => void refreshLogs()}
     onClearLogs={() => {

@@ -1,4 +1,4 @@
-import type { AppSettings, LlmProviderId, WhisperModelSpec } from './types';
+import type { AppSettings, AsrModelSpec, LlmProviderId } from './types';
 
 export interface FeatureReadiness {
   ready: boolean;
@@ -13,7 +13,6 @@ const PROVIDER_LABELS: Record<LlmProviderId, string> = {
   openrouter: 'OpenRouter',
   openai: 'OpenAI',
   anthropic: 'Anthropic',
-  ollama: 'Ollama',
   custom: 'Custom',
 };
 
@@ -28,17 +27,26 @@ const READY_STATUS: FeatureReadiness = {
 export function checkVoiceReadiness(
   settings: AppSettings,
   apiKeysConfigured: Record<string, boolean>,
-  whisperModels: WhisperModelSpec[]
+  asrModels: AsrModelSpec[]
 ): FeatureReadiness {
   switch (settings.sttEngine) {
-    case 'local_whisper': {
-      if (whisperModels.length > 0) {
-        const spec = whisperModels.find((m) => m.id === settings.whisperModel);
+    case 'tinyasr':
+    case 'moonshine_streaming': {
+      if (asrModels.length > 0) {
+        const spec = asrModels.find((m) => m.engine === settings.sttEngine);
+        if (spec && !spec.available) {
+          return {
+            ready: false,
+            shortReason: `${spec.label} not built in yet`,
+            message: `${spec.label} is not built into this version yet. Switch the speech engine to TinyASR in Settings -> Audio & Speech.`,
+            needsSettings: true,
+          };
+        }
         if (!spec?.installed) {
           return {
             ready: false,
-            shortReason: 'Voice model not downloaded',
-            message: `Voice model (${settings.whisperModel}) not downloaded. Open Settings -> Audio & Whisper to download it.`,
+            shortReason: 'Speech model not downloaded',
+            message: `Speech model (${spec?.label ?? settings.sttEngine}) not downloaded. Open Settings -> Audio & Speech to download it.`,
             needsSettings: true,
           };
         }
@@ -60,7 +68,7 @@ export function checkVoiceReadiness(
         return {
           ready: false,
           shortReason: 'Deepgram API key not set',
-          message: 'Deepgram API key not set. Add it in Settings -> Audio & Whisper.',
+          message: 'Deepgram API key not set. Add it in Settings -> Audio & Speech.',
           needsSettings: true,
         };
       }
@@ -70,7 +78,7 @@ export function checkVoiceReadiness(
         return {
           ready: false,
           shortReason: 'Azure Speech key not set',
-          message: 'Azure Speech key not set. Add it in Settings -> Audio & Whisper.',
+          message: 'Azure Speech key not set. Add it in Settings -> Audio & Speech.',
           needsSettings: true,
         };
       }
@@ -78,7 +86,7 @@ export function checkVoiceReadiness(
         return {
           ready: false,
           shortReason: 'Azure Region not set',
-          message: 'Azure Speech region not set (e.g. eastus). Add it in Settings -> Audio & Whisper.',
+          message: 'Azure Speech region not set (e.g. eastus). Add it in Settings -> Audio & Speech.',
           needsSettings: true,
         };
       }
@@ -105,7 +113,7 @@ const AI_KEY_PROVIDERS: LlmProviderId[] = [
   'anthropic',
 ];
 
-/** Checks whether ANY AI provider key is configured or Ollama/custom endpoint is active. */
+/** Checks whether ANY AI provider key is configured or a custom endpoint is active. */
 export function checkAiReadiness(
   settings: AppSettings,
   apiKeysConfigured: Record<string, boolean>
@@ -126,7 +134,6 @@ export function checkAiReadiness(
   }
 
   const hasLocalRoute = enabled.some((route) => {
-    if (route.provider === 'ollama') return true;
     if (route.provider === 'custom') {
       const base = route.baseUrl?.trim() ?? '';
       return base.length > 0 && base !== 'https://api.example.com/v1';
@@ -140,7 +147,7 @@ export function checkAiReadiness(
   return {
     ready: false,
     shortReason: `${primary} API key not set`,
-    message: `AI API key not set (${primary}). Open Settings -> AI Models to add a key or enable Ollama.`,
+    message: `AI API key not set (${primary}). Open Settings -> AI Models to add a key.`,
     needsSettings: true,
   };
 }

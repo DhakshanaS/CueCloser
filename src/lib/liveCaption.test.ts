@@ -45,7 +45,7 @@ describe('AnswerDeck live caption', () => {
   it('keeps the newest words of a live caption in view', () => {
     const { caption, cleanup } = captionFor({
       id: 'live-1',
-      speaker: 'interviewer',
+      speaker: 'client',
       text: LONG_TEXT,
       timestamp: 1,
       isFinal: false,
@@ -58,7 +58,7 @@ describe('AnswerDeck live caption', () => {
   it('shows a final line from its start', () => {
     const { caption, cleanup } = captionFor({
       id: 'turn-1',
-      speaker: 'interviewer',
+      speaker: 'client',
       text: LONG_TEXT,
       timestamp: 1,
       isFinal: true,

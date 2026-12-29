@@ -84,14 +84,18 @@ describe('pill voice listener', () => {
           };
         case 'is_settings_shortcut_registered':
           return true;
-        case 'list_whisper_models':
-          return ['base.en', 'small.q5_0', 'large-v3-turbo-q5_0'].map((id) => ({
-            id,
-            filename: `${id}.bin`,
-            url: '',
-            approxMb: 1,
-            installed: true,
-          }));
+        case 'list_asr_models':
+          return [
+            {
+              id: 'tinyasr:en-ru-uk',
+              engine: 'tinyasr',
+              label: 'TinyASR en-ru-uk (INT4)',
+              languages: 'en, ru, uk',
+              approxMb: 38,
+              installed: true,
+              available: true,
+            },
+          ];
         case 'update_settings':
           return STEALTH;
         default:

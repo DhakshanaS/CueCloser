@@ -21,7 +21,7 @@ const NOT_CHAT_MODEL_PARTS: &[&str] = &[
     "guard",
 ];
 
-/// Address of the model list for one provider. `base_url` is used for Ollama and Custom only.
+/// Address of the model list for one provider. `base_url` is used for Custom only.
 pub fn models_url(provider: LlmProviderId, base_url: Option<&str>) -> Result<String, String> {
     let base = base_url.map(str::trim).filter(|s| !s.is_empty());
     Ok(match provider {
@@ -30,13 +30,6 @@ pub fn models_url(provider: LlmProviderId, base_url: Option<&str>) -> Result<Str
         LlmProviderId::Openrouter => "https://openrouter.ai/api/v1/models".to_string(),
         LlmProviderId::Openai => "https://api.openai.com/v1/models".to_string(),
         LlmProviderId::Anthropic => ANTHROPIC_MODELS_URL.to_string(),
-        LlmProviderId::Ollama => {
-            let base = base
-                .unwrap_or("http://127.0.0.1:11434")
-                .trim_end_matches('/');
-            let base = base.strip_suffix("/v1").unwrap_or(base);
-            format!("{base}/api/tags")
-        }
         LlmProviderId::Custom => {
             let base = base
                 .filter(|s| *s != "https://api.example.com/v1")
@@ -56,10 +49,7 @@ pub async fn list_provider_models(
     api_key: Option<&str>,
 ) -> Result<Vec<String>, String> {
     let key = api_key.map(str::trim).filter(|k| !k.is_empty());
-    let needs_key = !matches!(
-        provider,
-        LlmProviderId::Openrouter | LlmProviderId::Ollama | LlmProviderId::Custom
-    );
+    let needs_key = !matches!(provider, LlmProviderId::Openrouter | LlmProviderId::Custom);
     if needs_key && key.is_none() {
         return Err("No API key: paste a key or save one first".to_string());
     }
@@ -71,7 +61,6 @@ pub async fn list_provider_models(
             LlmProviderId::Anthropic => req
                 .header("x-api-key", key)
                 .header("anthropic-version", "2023-06-01"),
-            LlmProviderId::Ollama => req,
             _ => req.bearer_auth(key),
         };
     }
@@ -91,7 +80,7 @@ pub async fn list_provider_models(
 }
 
 /// Reads the model ids from a model-list reply: Gemini `models[].name` (only models that can
-/// generate content), Ollama `models[].name`, and the OpenAI-style `data[].id` for the others.
+/// generate content), and the OpenAI-style `data[].id` for the others.
 pub fn parse_model_ids(provider: LlmProviderId, body: &str) -> Result<Vec<String>, String> {
     let json: Value = serde_json::from_str(body).map_err(|_| {
         "The server answered, but not with a model list. Check the Base URL.".to_string()
@@ -105,10 +94,6 @@ pub fn parse_model_ids(provider: LlmProviderId, body: &str) -> Result<Vec<String
             })
             .filter_map(|m| m["name"].as_str())
             .map(|name| name.strip_prefix("models/").unwrap_or(name).to_string())
-            .collect(),
-        LlmProviderId::Ollama => array(&json, "models")
-            .filter_map(|m| m["name"].as_str().or_else(|| m["model"].as_str()))
-            .map(str::to_string)
             .collect(),
         _ => {
             let items: Vec<&Value> = if let Some(top) = json.as_array() {
@@ -177,12 +162,7 @@ mod tests {
     }
 
     #[test]
-    fn ollama_and_custom_server_lists() {
-        let ollama = r#"{"models":[{"name":"qwen2.5-coder:7b","model":"qwen2.5-coder:7b"},{"model":"llama3.2:latest"}]}"#;
-        assert_eq!(
-            parse_model_ids(LlmProviderId::Ollama, ollama).unwrap(),
-            vec!["llama3.2:latest", "qwen2.5-coder:7b"]
-        );
+    fn custom_server_lists() {
         let bare_array = r#"[{"id":"local-model"}]"#;
         assert_eq!(
             parse_model_ids(LlmProviderId::Custom, bare_array).unwrap(),
@@ -206,10 +186,6 @@ mod tests {
             )
             .unwrap(),
             "https://llm.example.org/v1/models"
-        );
-        assert_eq!(
-            models_url(LlmProviderId::Ollama, Some("http://127.0.0.1:11434/v1")).unwrap(),
-            "http://127.0.0.1:11434/api/tags"
         );
         assert!(models_url(LlmProviderId::Custom, Some("https://api.example.com/v1")).is_err());
         assert!(models_url(LlmProviderId::Custom, None).is_err());

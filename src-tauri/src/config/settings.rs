@@ -23,29 +23,22 @@ pub enum LlmProviderId {
     Openrouter,
     Openai,
     Anthropic,
-    Ollama,
     Custom,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum SttEngineMode {
-    LocalWhisper,
+    /// Telegram tinyasr, on-device streaming (default).
+    #[serde(rename = "tinyasr")]
+    TinyAsr,
+    /// Moonshine Streaming tiny, on-device streaming (English).
+    MoonshineStreaming,
     GroqWhisper,
     Deepgram,
     AzureRest,
     /// Real-time streaming transcription through the Gemini Live API.
     GeminiLive,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-pub enum WhisperModelId {
-    #[serde(rename = "base.en.q5_1")]
-    BaseEnQ5,
-    #[serde(rename = "small.q5_0")]
-    SmallQ5,
-    #[serde(rename = "large-v3-turbo-q5_0")]
-    LargeV3TurboQ5,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -77,12 +70,17 @@ pub struct AppSettings {
     pub active_skill: String,
     pub audio_source_mode: AudioSourceMode,
     pub stt_engine: SttEngineMode,
-    pub whisper_model: WhisperModelId,
     /// Live API model for the Gemini Live voice engine.
     #[serde(default = "default_gemini_live_model")]
     pub gemini_live_model: String,
-    pub whisper_language: String,
+    /// Language code for speech recognition ("en"). Cloud engines also read it.
+    #[serde(alias = "whisperLanguage")]
+    pub asr_language: String,
+    /// Pause after the client's last word before a reply card fires (ms, min 400 for cloud engines).
     pub vad_silence_ms: u32,
+    /// Words the streaming engine should favour: product names, SKUs, client names.
+    #[serde(default)]
+    pub asr_bias_terms: Vec<String>,
     /// Transcribe speech while it is spoken, for live captions. Off: each utterance is
     /// transcribed once, when it ends, which costs the speech engine (and GPU) far less.
     #[serde(default = "default_true")]
@@ -106,9 +104,9 @@ impl AppSettings {
     /// True when a running voice listener must restart: it reads these settings once at start.
     pub fn listener_settings_differ(&self, other: &AppSettings) -> bool {
         self.stt_engine != other.stt_engine
-            || self.whisper_model != other.whisper_model
+            || self.asr_bias_terms != other.asr_bias_terms
             || self.gemini_live_model != other.gemini_live_model
-            || self.whisper_language != other.whisper_language
+            || self.asr_language != other.asr_language
             || self.audio_source_mode != other.audio_source_mode
             || self.vad_silence_ms != other.vad_silence_ms
             || self.live_captions != other.live_captions
@@ -121,11 +119,11 @@ impl Default for AppSettings {
             coding_language: "cpp".to_string(),
             active_skill: "dsa".to_string(),
             audio_source_mode: AudioSourceMode::Dual,
-            stt_engine: SttEngineMode::LocalWhisper,
-            whisper_model: WhisperModelId::SmallQ5,
+            stt_engine: SttEngineMode::TinyAsr,
             gemini_live_model: default_gemini_live_model(),
-            whisper_language: "en".to_string(),
-            vad_silence_ms: 1800,
+            asr_language: "en".to_string(),
+            vad_silence_ms: 400,
+            asr_bias_terms: Vec::new(),
             live_captions: true,
             ocr_prefer_text_fast_path: true,
             live_watch_enabled: false,
@@ -161,12 +159,6 @@ impl Default for AppSettings {
                     provider: LlmProviderId::Anthropic,
                     model: "claude-sonnet-4-20250514".to_string(),
                     base_url: None,
-                    enabled: false,
-                },
-                ProviderRoute {
-                    provider: LlmProviderId::Ollama,
-                    model: "qwen2.5-coder:7b".to_string(),
-                    base_url: Some("http://127.0.0.1:11434".to_string()),
                     enabled: false,
                 },
                 ProviderRoute {
@@ -304,9 +296,9 @@ mod tests {
         let base = AppSettings::default();
         let voice_changes: [fn(&mut AppSettings); 7] = [
             |s| s.stt_engine = SttEngineMode::GroqWhisper,
-            |s| s.whisper_model = WhisperModelId::BaseEnQ5,
+            |s| s.asr_bias_terms = vec!["Acme Pro".to_string()],
             |s| s.gemini_live_model = "gemini-transcribe-live-1".to_string(),
-            |s| s.whisper_language = "hi".to_string(),
+            |s| s.asr_language = "hi".to_string(),
             |s| s.audio_source_mode = AudioSourceMode::Mic,
             |s| s.vad_silence_ms = 900,
             |s| s.live_captions = false,
@@ -450,6 +442,30 @@ mod tests {
     }
 
     #[test]
+    fn an_opencluely_settings_file_upgrades_to_streaming_asr() {
+        let raw = saved_settings_json(|json| {
+            json["sttEngine"] = "local_whisper".into();
+            json["whisperModel"] = "small.q5_0".into();
+            json.as_object_mut().unwrap().remove("asrLanguage");
+            json["whisperLanguage"] = "en".into();
+            let routes = json["routes"].as_array_mut().expect("routes");
+            routes.push(serde_json::json!({
+                "provider": "ollama", "model": "qwen2.5-coder:7b",
+                "baseUrl": "http://127.0.0.1:11434", "enabled": true
+            }));
+        });
+        let loaded = normalize_loaded_settings(parse_saved_settings(&raw));
+        assert_eq!(loaded.stt_engine, SttEngineMode::TinyAsr);
+        assert_eq!(loaded.asr_language, "en");
+        let providers: Vec<String> = loaded
+            .routes
+            .iter()
+            .map(|r| format!("{:?}", r.provider))
+            .collect();
+        assert!(!providers.iter().any(|p| p.contains("Ollama")));
+    }
+
+    #[test]
     fn a_readable_settings_file_loads_as_saved() {
         assert_saved_values_kept(&parse_saved_settings(&saved_settings_json(|_| {})));
     }
@@ -457,12 +473,12 @@ mod tests {
     #[test]
     fn a_value_this_version_cannot_read_gets_its_default_and_the_rest_stays() {
         let raw = saved_settings_json(|json| {
-            json["whisperModel"] = "a-model-from-a-newer-version".into();
+            json["sttEngine"] = "an-engine-from-a-newer-version".into();
             json["typerWpm"] = "fast".into();
         });
         let loaded = parse_saved_settings(&raw);
         let defaults = AppSettings::default();
-        assert_eq!(loaded.whisper_model, defaults.whisper_model);
+        assert_eq!(loaded.stt_engine, defaults.stt_engine);
         assert_eq!(loaded.typer_wpm, defaults.typer_wpm);
         assert_saved_values_kept(&loaded);
     }

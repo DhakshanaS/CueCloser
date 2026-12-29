@@ -14,7 +14,7 @@ use config::chats::{
     ChatSession, ChatStore, StoredAnswerEntry, load_chats, now_ms, replay_prompt_text, save_chats,
 };
 use config::secrets;
-use config::settings::{AppSettings, LlmProviderId, WhisperModelId, load_settings, save_settings};
+use config::settings::{AppSettings, LlmProviderId, load_settings, save_settings};
 use logger::LogEntry;
 use pipeline::{CaptureSummary, PipelineRuntime, PromptRunInput, read_dropped_text_file};
 use platform::traits::{CaptureRect, KeyTyper, StealthConfig, StealthStatus, TyperOptions};
@@ -25,10 +25,8 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use stt::vad::SILERO_VAD_MODEL_URL;
-use stt::whisper::{
-    DownloadControl, ModelDownloadProgress, WhisperModelSpec, download_file_atomic,
-};
+use stt::asr::models::{AsrModelSpec, list_models as list_asr_model_specs, model_by_id};
+use stt::download::{DownloadControl, ModelDownloadProgress};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
@@ -385,8 +383,7 @@ fn execute_panic_wipe(app: &AppHandle, state: &AppState) -> Result<HudVisibility
     // Panic also stops an update: a finished install would restart the app and show it again.
     let _ = state.updater.cancel_download(app);
     let result = state.coordinator.panic_wipe(app);
-    let whisper = Arc::clone(&state.pipeline.whisper);
-    tauri::async_runtime::spawn_blocking(move || whisper.unload());
+    state.pipeline.unload_asr();
     result
 }
 
@@ -1135,74 +1132,62 @@ fn read_dropped_text(path: String) -> Result<String, String> {
 }
 
 #[tauri::command]
-fn list_whisper_models(state: State<AppState>) -> Vec<WhisperModelSpec> {
-    state.pipeline.whisper.list_models()
+fn list_asr_models(state: State<AppState>) -> Vec<AsrModelSpec> {
+    list_asr_model_specs(&state.pipeline.models_dir)
 }
 
 #[tauri::command]
-async fn download_whisper_model(
+async fn download_asr_model(
     app: AppHandle,
     state: State<'_, AppState>,
-    model_id: WhisperModelId,
+    model_id: String,
     on_progress: Channel<ModelDownloadProgress>,
-) -> Result<String, String> {
+) -> Result<(), String> {
+    let model =
+        model_by_id(&model_id).ok_or_else(|| format!("Unknown speech model `{model_id}`"))?;
     if state
         .active_download
         .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
         .is_err()
     {
-        return Err("Another Whisper model download is already in progress.".to_string());
+        return Err("Another model download is already in progress.".to_string());
     }
     let _download_guard = ActiveFlagGuard(&state.active_download);
-
-    let vad_dest = state.pipeline.models_dir.join("ggml-silero-v5.1.2.bin");
-    if !vad_dest.is_file() {
-        let _ = download_file_atomic(
-            &state.pipeline.download_client,
-            SILERO_VAD_MODEL_URL,
-            &vad_dest,
-            |_, _| {},
-        )
-        .await;
-    }
-
-    info!(?model_id, "starting whisper model download");
-    let path = state
-        .pipeline
-        .whisper
-        .download_model(
-            &state.pipeline.download_client,
-            model_id,
-            &state.download_control,
-            |prog| {
-                let _ = on_progress.send(prog);
-            },
-        )
-        .await?;
-    info!(?model_id, path = %path.display(), "whisper model download complete");
+    info!(model = model.id, "starting speech model download");
+    stt::asr::models::download_model(
+        &state.pipeline.download_client,
+        &state.pipeline.models_dir,
+        model,
+        &state.download_control,
+        |prog| {
+            let _ = on_progress.send(prog);
+        },
+    )
+    .await?;
+    info!(model = model.id, "speech model download complete");
     let _ = app.emit(
-        "hud:whisper-models-updated",
-        state.pipeline.whisper.list_models(),
+        "hud:asr-models-updated",
+        list_asr_model_specs(&state.pipeline.models_dir),
     );
-    Ok(path.to_string_lossy().into_owned())
+    Ok(())
 }
 
 #[tauri::command]
-fn pause_whisper_download(state: State<AppState>) {
+fn pause_asr_download(state: State<AppState>) {
     state.download_control.pause();
-    info!("whisper model download paused");
+    info!("speech model download paused");
 }
 
 #[tauri::command]
-fn resume_whisper_download(state: State<AppState>) {
+fn resume_asr_download(state: State<AppState>) {
     state.download_control.resume();
-    info!("whisper model download resumed");
+    info!("speech model download resumed");
 }
 
 #[tauri::command]
-fn cancel_whisper_download(state: State<AppState>) {
+fn cancel_asr_download(state: State<AppState>) {
     state.download_control.cancel();
-    info!("whisper model download cancelled");
+    info!("speech model download cancelled");
 }
 
 /// Sends one short prompt through a route (Settings -> AI Models -> Test). A key typed in the
@@ -1233,7 +1218,6 @@ async fn verify_provider_key(
         LlmProviderId::Openrouter => "openrouter",
         LlmProviderId::Openai => "openai",
         LlmProviderId::Anthropic => "anthropic",
-        LlmProviderId::Ollama => "ollama",
         LlmProviderId::Custom => "custom",
     };
     let effective_key = api_key
@@ -1913,16 +1897,6 @@ pub fn run() {
                 tokio::time::sleep(std::time::Duration::from_millis(1600)).await;
                 let _ = st.updater.check_for_update(&startup_handle, true).await;
             });
-            let whisper_idle = Arc::clone(&app.state::<AppState>().pipeline.whisper);
-            tauri::async_runtime::spawn(async move {
-                let mut interval = tokio::time::interval(std::time::Duration::from_secs(60));
-                interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-                interval.tick().await;
-                loop {
-                    interval.tick().await;
-                    whisper_idle.unload_if_idle();
-                }
-            });
             info!("OpenCluely V2 HUD & Native Core active");
             Ok(())
         })
@@ -1975,11 +1949,11 @@ pub fn run() {
             ask_ai_prompt,
             solve_dropped_file,
             read_dropped_text,
-            list_whisper_models,
-            download_whisper_model,
-            pause_whisper_download,
-            resume_whisper_download,
-            cancel_whisper_download,
+            list_asr_models,
+            download_asr_model,
+            pause_asr_download,
+            resume_asr_download,
+            cancel_asr_download,
             verify_provider_key,
             get_app_logs,
             clear_app_logs,

@@ -24,7 +24,6 @@ pub(crate) fn provider_name(id: LlmProviderId) -> &'static str {
         LlmProviderId::Openrouter => "openrouter",
         LlmProviderId::Openai => "openai",
         LlmProviderId::Anthropic => "anthropic",
-        LlmProviderId::Ollama => "ollama",
         LlmProviderId::Custom => "custom",
     }
 }
@@ -36,19 +35,17 @@ fn provider_label(id: LlmProviderId) -> &'static str {
         LlmProviderId::Openrouter => "OpenRouter",
         LlmProviderId::Openai => "OpenAI",
         LlmProviderId::Anthropic => "Anthropic",
-        LlmProviderId::Ollama => "Ollama",
         LlmProviderId::Custom => "Custom",
     }
 }
 
 /// True when the route has what it needs to run: a stored key for a cloud provider, or a real
-/// Base URL for Custom (never the placeholder). Ollama needs nothing.
+/// Base URL for Custom (never the placeholder).
 fn route_is_usable<F>(route: &ProviderRoute, has_key: &F) -> bool
 where
     F: Fn(LlmProviderId) -> bool,
 {
     match route.provider {
-        LlmProviderId::Ollama => true,
         LlmProviderId::Custom => custom_base_url(route.base_url.as_deref()).is_some(),
         other => has_key(other),
     }
@@ -57,7 +54,7 @@ where
 /// Picks the routes to try, in order. Only active routes that can run are used, so a route
 /// with "Active" off never gets prompts while an active route can answer. When no active route
 /// can run, cloud routes that are not active but have a stored key are a silent backup, so a
-/// stored key never fails needlessly. Ollama and Custom routes run only when active.
+/// stored key never fails needlessly. Custom routes run only when active.
 pub fn select_candidate_routes_with<F>(routes: &[ProviderRoute], has_key: F) -> Vec<ProviderRoute>
 where
     F: Fn(LlmProviderId) -> bool,
@@ -73,10 +70,7 @@ where
     let mut backup: Vec<ProviderRoute> = Vec::new();
     for route in routes {
         if !route.enabled
-            && !matches!(
-                route.provider,
-                LlmProviderId::Ollama | LlmProviderId::Custom
-            )
+            && route.provider != LlmProviderId::Custom
             && has_key(route.provider)
             && !backup.iter().any(|o| o.provider == route.provider)
         {
@@ -91,9 +85,7 @@ where
     F: Fn(LlmProviderId) -> bool,
 {
     match route.provider {
-        LlmProviderId::Ollama | LlmProviderId::Custom => {
-            route.enabled && route_is_usable(route, has_key)
-        }
+        LlmProviderId::Custom => route.enabled && route_is_usable(route, has_key),
         other => has_key(other),
     }
 }
@@ -116,7 +108,7 @@ where
     let primary_route = routes.iter().find(|r| r.enabled).unwrap_or(&routes[0]);
     let primary = provider_label(primary_route.provider);
     Some(format!(
-        "AI API key not set ({primary}). Open Settings -> AI Models to add a key or enable Ollama."
+        "AI API key not set ({primary}). Open Settings -> AI Models to add a key."
     ))
 }
 
@@ -147,10 +139,7 @@ where
     for route in candidates {
         let p_name = provider_name(route.provider);
         let key = load_api_key(p_name);
-        if key.is_none()
-            && route.provider != LlmProviderId::Ollama
-            && route.provider != LlmProviderId::Custom
-        {
+        if key.is_none() && route.provider != LlmProviderId::Custom {
             errors.push(format!("{p_name}: no API key stored"));
             continue;
         }
@@ -304,7 +293,7 @@ mod tests {
         // No route active and no key: nothing may run (before, every route was tried,
         // including the Custom placeholder https://api.example.com/v1).
         assert!(select_candidate_routes_with(&all_off, |_| false).is_empty());
-        // A stored key used as backup never pulls in the inactive Ollama or Custom routes.
+        // A stored key used as backup never pulls in an inactive Custom route.
         let picked = select_candidate_routes_with(&all_off, |p| p == LlmProviderId::Openai);
         assert_eq!(picked.len(), 1);
         assert_eq!(picked[0].provider, LlmProviderId::Openai);
@@ -324,20 +313,21 @@ mod tests {
         assert_eq!(picked.len(), 1);
         assert_eq!(picked[0].provider, LlmProviderId::Gemini);
 
-        // A real Custom URL and an active Ollama route run without a key.
-        let routes = vec![
-            route(LlmProviderId::Custom, Some("https://llm.internal/v1"), true),
-            route(LlmProviderId::Ollama, Some("http://127.0.0.1:11434"), true),
-        ];
-        assert_eq!(select_candidate_routes_with(&routes, |_| false).len(), 2);
+        // A real Custom URL runs without a key.
+        let routes = vec![route(
+            LlmProviderId::Custom,
+            Some("https://llm.internal/v1"),
+            true,
+        )];
+        assert_eq!(select_candidate_routes_with(&routes, |_| false).len(), 1);
     }
 
     #[test]
-    fn readiness_error_allows_ollama_without_key() {
+    fn readiness_error_allows_custom_endpoint_without_key() {
         let routes = vec![ProviderRoute {
-            provider: LlmProviderId::Ollama,
-            model: "qwen2.5-coder:7b".to_string(),
-            base_url: Some("http://127.0.0.1:11434".to_string()),
+            provider: LlmProviderId::Custom,
+            model: "deepseek-flash".to_string(),
+            base_url: Some("https://api.deepseek.com".to_string()),
             enabled: true,
         }];
         assert_eq!(ai_routes_readiness_error_with(&routes, |_| false), None);

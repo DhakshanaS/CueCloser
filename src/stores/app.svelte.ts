@@ -20,8 +20,8 @@ import type {
   StreamDelta,
   TranscriptLine,
   TyperStatusPayload,
-  WhisperModelId,
-  WhisperModelSpec,
+  AsrModelSpec,
+  TurnEndEvent,
 } from '../lib/types';
 import type { MacosPermissionsStatus } from '../lib/platform';
 
@@ -39,11 +39,11 @@ export const defaultSettings: AppSettings = {
   codingLanguage: 'cpp',
   activeSkill: 'dsa',
   audioSourceMode: 'dual',
-  sttEngine: 'local_whisper',
-  whisperModel: 'small.q5_0',
+  sttEngine: 'tinyasr',
   geminiLiveModel: 'gemini-3.5-transcribe-live',
-  whisperLanguage: 'en',
-  vadSilenceMs: 1800,
+  asrLanguage: 'en',
+  vadSilenceMs: 400,
+  asrBiasTerms: [],
   liveCaptions: true,
   ocrPreferTextFastPath: true,
   liveWatchEnabled: false,
@@ -63,12 +63,6 @@ export const defaultSettings: AppSettings = {
     { provider: 'openrouter', model: 'openrouter/auto', enabled: false },
     { provider: 'openai', model: 'gpt-4.1-mini', enabled: false },
     { provider: 'anthropic', model: 'claude-sonnet-4-20250514', enabled: false },
-    {
-      provider: 'ollama',
-      model: 'qwen2.5-coder:7b',
-      baseUrl: 'http://127.0.0.1:11434',
-      enabled: false,
-    },
     {
       provider: 'custom',
       model: 'llama-3.3-70b-instruct',
@@ -194,25 +188,25 @@ export function createHudClient() {
     async readDroppedText(path: string): Promise<string> {
       return invoke<string>('read_dropped_text', { path });
     },
-    async listWhisperModels(): Promise<WhisperModelSpec[]> {
-      return invoke<WhisperModelSpec[]>('list_whisper_models');
+    async listAsrModels(): Promise<AsrModelSpec[]> {
+      return invoke<AsrModelSpec[]>('list_asr_models');
     },
-    async downloadWhisperModel(
-      modelId: WhisperModelId,
+    async downloadAsrModel(
+      modelId: string,
       onProgressCb: (prog: ModelDownloadProgress) => void
-    ): Promise<string> {
+    ): Promise<void> {
       const onProgress = new Channel<ModelDownloadProgress>();
       onProgress.onmessage = (msg) => onProgressCb(msg);
-      return invoke<string>('download_whisper_model', { modelId, onProgress });
+      return invoke('download_asr_model', { modelId, onProgress });
     },
-    async pauseWhisperDownload(): Promise<void> {
-      return invoke('pause_whisper_download');
+    async pauseAsrDownload(): Promise<void> {
+      return invoke('pause_asr_download');
     },
-    async resumeWhisperDownload(): Promise<void> {
-      return invoke('resume_whisper_download');
+    async resumeAsrDownload(): Promise<void> {
+      return invoke('resume_asr_download');
     },
-    async cancelWhisperDownload(): Promise<void> {
-      return invoke('cancel_whisper_download');
+    async cancelAsrDownload(): Promise<void> {
+      return invoke('cancel_asr_download');
     },
     async verifyProviderKey(
       provider: LlmProviderId,
@@ -319,6 +313,10 @@ export function createHudClient() {
     onTranscriptLine(cb: (line: TranscriptLine) => void) {
       return listen<TranscriptLine>('hud:transcript-line', (e) => cb(e.payload));
     },
+    /** A speaker finished a turn (fires reply cards in Phase 3). */
+    onTurnEnd(cb: (turn: TurnEndEvent) => void) {
+      return listen<TurnEndEvent>('copilot:turn-end', (e) => cb(e.payload));
+    },
     onShortcutSnap(cb: () => void) {
       return listen('hud:shortcut-snap', () => cb());
     },
@@ -346,8 +344,8 @@ export function createHudClient() {
     onVisibilityChanged(cb: (snap: HudVisibilitySnapshot) => void) {
       return listen<HudVisibilitySnapshot>('hud:visibility-changed', (e) => cb(e.payload));
     },
-    onWhisperModelsUpdated(cb: (models: WhisperModelSpec[]) => void) {
-      return listen<WhisperModelSpec[]>('hud:whisper-models-updated', (e) => cb(e.payload));
+    onAsrModelsUpdated(cb: (models: AsrModelSpec[]) => void) {
+      return listen<AsrModelSpec[]>('hud:asr-models-updated', (e) => cb(e.payload));
     },
     onFeatureError(cb: (message: string) => void) {
       return listen<string>('hud:feature-error', (e) => cb(e.payload));

@@ -202,7 +202,9 @@ pub async fn transcribe_cloud(
             let body: AzureSttResponse = res.json().await.map_err(|e| e.to_string())?;
             Ok(body.display_text.unwrap_or_default().trim().to_string())
         }
-        SttEngineMode::LocalWhisper => Err("local whisper selected".to_string()),
+        SttEngineMode::TinyAsr | SttEngineMode::MoonshineStreaming => {
+            Err("a streaming engine is selected, not a cloud one".to_string())
+        }
         SttEngineMode::GeminiLive => {
             Err("Gemini Live streams audio and does not upload turns".to_string())
         }

@@ -16,7 +16,7 @@ function click(target: HTMLElement, label: string) {
 /** Saved settings that differ from the defaults: a Custom route and auto-detected language. */
 function savedSettings(): AppSettings {
   const saved = structuredClone(defaultSettings) as AppSettings;
-  saved.whisperLanguage = 'auto';
+  saved.asrLanguage = 'auto';
   saved.routes = saved.routes.map((r) => ({
     ...r,
     enabled: r.provider === 'custom',
@@ -53,7 +53,7 @@ describe('Onboarding keeps the saved settings', () => {
 
     const finished = onFinish.mock.calls[0][0] as AppSettings;
     expect(finished.onboardingCompleted).toBe(true);
-    expect(finished.whisperLanguage).toBe('auto');
+    expect(finished.asrLanguage).toBe('auto');
     expect(finished.routes.find((r) => r.enabled)?.baseUrl).toBe('http://127.0.0.1:8080/v1');
 
     unmount(instance);
@@ -65,14 +65,14 @@ describe('Onboarding keeps the saved settings', () => {
     const { target, props, instance } = mountOnboarding(onFinish);
 
     click(target, 'Continue');
-    click(target, 'Local Ollama');
+    click(target, 'Anthropic Claude');
     props.settings = savedSettings();
     flushSync();
     click(target, 'Continue');
     click(target, 'Launch OpenCluely');
 
     const finished = onFinish.mock.calls[0][0] as AppSettings;
-    expect(finished.routes.filter((r) => r.enabled).map((r) => r.provider)).toEqual(['ollama']);
+    expect(finished.routes.filter((r) => r.enabled).map((r) => r.provider)).toEqual(['anthropic']);
 
     unmount(instance);
     target.remove();

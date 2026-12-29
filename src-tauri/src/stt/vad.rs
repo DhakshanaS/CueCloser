@@ -1,10 +1,7 @@
 use crate::platform::traits::AudioSourceKind;
 use std::collections::VecDeque;
 use std::path::Path;
-use whisper_rs::{WhisperVadContext, WhisperVadContextParams};
-
-pub const SILERO_VAD_MODEL_URL: &str =
-    "https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin";
+use std::sync::Arc;
 
 const HALLUCINATION_PHRASES: &[&str] = &[
     "thank you.",
@@ -76,64 +73,37 @@ impl VadScorer for AdaptiveRmsVad {
     }
 }
 
-/// Native `whisper.cpp` GGML Silero VAD v5 scorer (~1.8 MB, zero external ONNX runtime).
-pub struct SileroVadGgml {
-    ctx: WhisperVadContext,
-    context: [f32; 512],
+/// Silero VAD (v5/v6 ONNX) run by tinyasr's built-in kernels: no ONNX Runtime needed.
+/// Used by the cloud speech engines; the streaming engines have their own VAD inside.
+pub struct SileroVad {
+    vad: Arc<tinyasr::Vad>,
+    state: tinyasr::VadState,
 }
 
-impl SileroVadGgml {
+impl SileroVad {
     pub fn try_load(model_path: &Path) -> Result<Self, String> {
-        if !model_path.is_file() {
-            return Err("ggml-silero-v5.1.2.bin not downloaded".to_string());
-        }
-        let path_str = model_path
-            .to_str()
-            .ok_or_else(|| "invalid UTF-8 VAD model path".to_string())?;
-        let mut params = WhisperVadContextParams::new();
-        params.set_n_threads(2);
-        params.set_use_gpu(false);
-        let ctx = WhisperVadContext::new(path_str, params)
-            .map_err(|e| format!("failed loading GGML Silero VAD model: {e}"))?;
-
+        let bytes = std::fs::read(model_path)
+            .map_err(|e| format!("{} not available: {e}", model_path.display()))?;
+        let vad = tinyasr::Vad::from_onnx(&bytes)
+            .map_err(|e| format!("failed loading Silero VAD model: {e}"))?;
         Ok(Self {
-            ctx,
-            context: [0.0f32; 512],
+            vad: Arc::new(vad),
+            state: tinyasr::VadState::new(),
         })
     }
 }
 
-impl VadScorer for SileroVadGgml {
+impl VadScorer for SileroVad {
     fn speech_probability(&mut self, frame_16khz: &[f32]) -> f32 {
-        if frame_16khz.is_empty() {
+        // tinyasr scores exactly 512 samples (32 ms at 16 kHz); the voice worker sends that size.
+        if frame_16khz.len() != 512 {
             return 0.0;
         }
-
-        // Feed overlapping 1024-sample window (64ms) for stable Silero neural state detection.
-        let mut window = Vec::with_capacity(self.context.len() + frame_16khz.len());
-        window.extend_from_slice(&self.context);
-        window.extend_from_slice(frame_16khz);
-
-        let tail_start = frame_16khz.len().saturating_sub(self.context.len());
-        let copy_len = frame_16khz.len().min(self.context.len());
-        if copy_len > 0 {
-            self.context.copy_within(copy_len.., 0);
-            self.context[512 - copy_len..].copy_from_slice(&frame_16khz[tail_start..]);
-        }
-
-        if self.ctx.detect_speech(&window).is_err() {
-            return 0.0;
-        }
-        self.ctx
-            .probabilities()
-            .iter()
-            .copied()
-            .fold(0.0f32, f32::max)
-            .clamp(0.0, 1.0)
+        self.vad.chunk(&mut self.state, frame_16khz).clamp(0.0, 1.0)
     }
 
     fn reset(&mut self) {
-        self.context.fill(0.0);
+        self.state = tinyasr::VadState::new();
     }
 }
 

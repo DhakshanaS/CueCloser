@@ -8,17 +8,18 @@ export type LlmProviderId =
   | 'openrouter'
   | 'openai'
   | 'anthropic'
-  | 'ollama'
   | 'custom';
 
 export type SttEngineMode =
-  | 'local_whisper'
+  | 'tinyasr'
+  | 'moonshine_streaming'
   | 'groq_whisper'
   | 'deepgram'
   | 'azure_rest'
   | 'gemini_live';
 
-export type WhisperModelId = 'base.en.q5_1' | 'small.q5_0' | 'large-v3-turbo-q5_0';
+/** Engines that run on this PC and stream (Settings -> Audio & Speech dropdown). */
+export const STREAMING_ENGINES: readonly SttEngineMode[] = ['tinyasr', 'moonshine_streaming'];
 
 export interface StealthConfig {
   excludeFromCapture: boolean;
@@ -115,7 +116,8 @@ export interface GitHubRepoStats {
 
 export interface TranscriptLine {
   id: string;
-  speaker: 'you' | 'interviewer';
+  /** 'client' = speaker loopback, 'me' = microphone. */
+  speaker: 'me' | 'client';
   text: string;
   timestamp: number;
   isFinal: boolean;
@@ -132,16 +134,29 @@ export interface StreamDelta {
   latencyMs?: number;
 }
 
-export interface WhisperModelSpec {
-  id: WhisperModelId;
-  filename: string;
-  url: string;
+export interface AsrModelSpec {
+  id: string;
+  engine: SttEngineMode;
+  label: string;
+  languages: string;
   approxMb: number;
   installed: boolean;
+  /** False while the engine is not built into this version yet. */
+  available: boolean;
+}
+
+/** Sent when a speaker finishes a turn; a client turn end fires a reply card. */
+export interface TurnEndEvent {
+  id: string;
+  speaker: 'me' | 'client';
+  text: string;
+  /** Engine end-of-turn probability; 0 when the turn ended on silence alone. */
+  confidence: number;
+  timestamp: number;
 }
 
 export interface ModelDownloadProgress {
-  modelId: WhisperModelId;
+  modelId: string;
   downloadedBytes: number;
   totalBytes?: number;
   percent: number;
@@ -214,11 +229,13 @@ export interface AppSettings {
   activeSkill: string;
   audioSourceMode: AudioSourceMode;
   sttEngine: SttEngineMode;
-  whisperModel: WhisperModelId;
   /** Live API model for the Gemini Live voice engine. */
   geminiLiveModel: string;
-  whisperLanguage: string;
+  asrLanguage: string;
+  /** Pause after the client's last word before a turn ends (ms). */
   vadSilenceMs: number;
+  /** Words the speech engine should favour (product names, SKUs, client names). */
+  asrBiasTerms: string[];
   liveCaptions: boolean;
   ocrPreferTextFastPath: boolean;
   liveWatchEnabled: boolean;

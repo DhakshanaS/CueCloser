@@ -44,18 +44,6 @@ pub fn endpoint_for_provider(
         LlmProviderId::Openrouter => "https://openrouter.ai/api/v1/chat/completions".to_string(),
         LlmProviderId::Openai => "https://api.openai.com/v1/chat/completions".to_string(),
         LlmProviderId::Anthropic => "https://api.anthropic.com/v1/messages".to_string(),
-        LlmProviderId::Ollama => {
-            let base = custom_base
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .unwrap_or("http://127.0.0.1:11434")
-                .trim_end_matches('/');
-            if base.ends_with("/v1") {
-                format!("{base}/chat/completions")
-            } else {
-                format!("{base}/v1/chat/completions")
-            }
-        }
         LlmProviderId::Custom => {
             // No fallback to a real provider: the Custom key must only go to the user's URL.
             // stream_provider_response refuses a Custom route without a real Base URL.
@@ -253,7 +241,6 @@ where
         LlmProviderId::Groq
         | LlmProviderId::Openrouter
         | LlmProviderId::Openai
-        | LlmProviderId::Ollama
         | LlmProviderId::Custom => {
             let mut messages = vec![json!({ "role": "system", "content": req.system_prompt })];
             for msg in &req.history {
@@ -279,7 +266,7 @@ where
             let mut builder = client.post(url).json(&payload);
             if let Some(key) = api_key.filter(|k| !k.is_empty()) {
                 builder = builder.bearer_auth(key);
-            } else if provider != LlmProviderId::Ollama && provider != LlmProviderId::Custom {
+            } else if provider != LlmProviderId::Custom {
                 return Err(format!("Missing API key for `{provider:?}`"));
             }
             if provider == LlmProviderId::Openrouter {
@@ -465,7 +452,6 @@ fn route_hint(provider: LlmProviderId) -> &'static str {
             "Check the Base URL and the model in Settings -> AI Models. Most servers need /v1 at \
              the end of the Base URL, such as https://example.com/v1."
         }
-        LlmProviderId::Ollama => "Check the Ollama address and the model in Settings -> AI Models.",
         _ => "Check the model in Settings -> AI Models.",
     }
 }
@@ -473,7 +459,7 @@ fn route_hint(provider: LlmProviderId) -> &'static str {
 /// A web page in place of an API reply: the address goes to a website, not to the API.
 fn web_page_error(provider: LlmProviderId, url: &str, status: reqwest::StatusCode) -> String {
     let hint = match provider {
-        LlmProviderId::Custom | LlmProviderId::Ollama => route_hint(provider),
+        LlmProviderId::Custom => route_hint(provider),
         _ => "A proxy or a network sign-in page may answer in place of the provider.",
     };
     format!("{provider:?} sent a web page (HTTP {status}) from {url}, not an AI reply. {hint}")
@@ -487,7 +473,7 @@ pub async fn verify_provider_api_key(
     api_key: &str,
 ) -> Result<String, String> {
     let key = api_key.trim();
-    if key.is_empty() && !matches!(provider, LlmProviderId::Ollama | LlmProviderId::Custom) {
+    if key.is_empty() && provider != LlmProviderId::Custom {
         return Err("No API key stored for this provider".to_string());
     }
 
@@ -523,14 +509,6 @@ pub async fn verify_provider_api_key(
             .send()
             .await
             .map_err(|e| format!("Anthropic check failed: {e}"))?,
-        LlmProviderId::Ollama => {
-            let url = crate::ai::model_list::models_url(provider, base_url)?;
-            client
-                .get(url)
-                .send()
-                .await
-                .map_err(|e| format!("Ollama unreachable: {e}"))?
-        }
         LlmProviderId::Custom => {
             let url = crate::ai::model_list::models_url(provider, base_url)?;
             let mut req = client.get(url);
@@ -798,20 +776,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn verify_normalizes_ollama_and_custom_urls() {
+    async fn verify_normalizes_custom_urls() {
         let client = reqwest::Client::new();
-
-        let (ollama_base, ollama_srv) = serve_path_check("GET /api/tags ").await;
-        let ok_ollama = verify_provider_api_key(
-            &client,
-            LlmProviderId::Ollama,
-            Some(&format!("{ollama_base}/v1/")),
-            "",
-        )
-        .await
-        .expect("ollama /v1 must normalize to /api/tags");
-        assert!(ok_ollama.contains("200 OK"), "{ok_ollama}");
-        assert!(ollama_srv.await.unwrap().starts_with("GET /api/tags "));
 
         let (custom_base, custom_srv) = serve_path_check("GET /v1/models ").await;
         let ok_custom = verify_provider_api_key(

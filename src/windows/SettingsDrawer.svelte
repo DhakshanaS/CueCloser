@@ -42,8 +42,7 @@
     ProviderRoute,
     RouteTestReport,
     StealthStatus,
-    WhisperModelId,
-    WhisperModelSpec,
+    AsrModelSpec,
   } from '../lib/types';
 
   interface Props {
@@ -52,7 +51,7 @@
     settings: AppSettings;
     stealth: StealthStatus;
     apiKeysConfigured: Record<string, boolean>;
-    whisperModels: WhisperModelSpec[];
+    asrModels: AsrModelSpec[];
     downloadProgress: ModelDownloadProgress | null;
     profile: CandidateProfile;
     githubStats?: GitHubRepoStats | null;
@@ -66,7 +65,7 @@
     onSave: (next: AppSettings) => void;
     onSaveKey: (provider: string, key: string) => void;
     onVerifyKey?: (provider: LlmProviderId, key?: string, baseUrl?: string) => Promise<string>;
-    onDownloadWhisper: (modelId: WhisperModelId) => void;
+    onDownloadAsr: (modelId: string) => void;
     onPauseDownload?: () => void;
     onResumeDownload?: () => void;
     onCancelDownload?: () => void;
@@ -94,7 +93,7 @@
     settings,
     stealth,
     apiKeysConfigured,
-    whisperModels,
+    asrModels,
     downloadProgress,
     profile,
     githubStats = null,
@@ -108,7 +107,7 @@
     onSave,
     onSaveKey,
     onVerifyKey,
-    onDownloadWhisper,
+    onDownloadAsr,
     onPauseDownload,
     onResumeDownload,
     onCancelDownload,
@@ -436,7 +435,7 @@
     <div class="px-4 py-2 border-b border-white/10 flex items-center gap-1 overflow-x-auto shrink-0">
       {#each [
         { id: 'models', label: 'AI Models', icon: Cpu },
-        { id: 'voice', label: 'Audio & Whisper', icon: Mic },
+        { id: 'voice', label: 'Audio & Speech', icon: Mic },
         { id: 'skills', label: 'Skills & Profile', icon: Keyboard },
         { id: 'stealth', label: 'Stealth & Keys', icon: ShieldCheck },
         { id: 'logs', label: 'Guide & Logs', icon: BookOpen },
@@ -521,7 +520,7 @@
                     commit(next);
                   }}
                 />
-                {#if route.provider === 'ollama' || route.provider === 'custom'}
+                {#if route.provider === 'custom'}
                   <div class="flex items-center gap-1.5">
                     <input
                       type="text"
@@ -534,7 +533,7 @@
                       placeholder="Base URL"
                       class="flex-1 rounded-lg border border-white/10 bg-black/35 px-2.5 py-1.5 text-[11px] font-mono text-slate-100 outline-none focus:border-emerald-400/50"
                     />
-                    {#if route.provider === 'ollama' && onVerifyKey}
+                    {#if onVerifyKey}
                       <button
                         type="button"
                         disabled={verifyingProvider === route.provider}
@@ -634,14 +633,15 @@
                     <Info class="w-3.5 h-3.5" />
                   </button>
                 </div>
-                <div class="text-[11px] text-slate-400">Free offline transcription or cloud API</div>
+                <div class="text-[11px] text-slate-400">Streaming on this PC (TinyASR, Moonshine) or a cloud API</div>
               </div>
               <DropdownMenu
                 compact={false}
                 align="right"
                 value={draft.sttEngine}
                 options={[
-                  { id: 'local_whisper', label: 'Offline Voice (No API Key)' },
+                  { id: 'tinyasr', label: 'TinyASR (on this PC)' },
+                  { id: 'moonshine_streaming', label: 'Moonshine Streaming (on this PC)' },
                   { id: 'groq_whisper', label: 'Groq Cloud Voice' },
                   { id: 'deepgram', label: 'Deepgram Nova-3' },
                   { id: 'azure_rest', label: 'Azure Speech' },
@@ -656,7 +656,7 @@
             </div>
             {#if openInfoKey === 'sttEngine'}
               <p class="text-[10px] text-emerald-200/90 bg-emerald-500/10 rounded-lg px-2.5 py-1.5">
-                Choose Offline Voice to convert speech to text privately on your PC with zero API cost, or pick a cloud service if you already have a key. Gemini Live streams your audio to Google while you listen, so captions appear as people speak. It uses the Gemini key from the AI Models tab.
+                TinyASR and Moonshine Streaming turn speech into text on your PC as people speak, with no API cost; switching between them takes effect on the next listen. Or pick a cloud service if you already have a key. Gemini Live streams your audio to Google while you listen, so captions appear as people speak. It uses the Gemini key from the AI Models tab.
               </p>
             {/if}
           </div>
@@ -719,7 +719,7 @@
             </div>
             {#if openInfoKey === 'liveCaptions'}
               <p class="text-[10px] text-emerald-200/90 bg-emerald-500/10 rounded-lg px-2.5 py-1.5">
-                On: the speech engine re-reads the sentence about every second to show live text. Off: each sentence is transcribed once, when it ends, so a local Whisper model does several times less work. Gemini Live streams all audio either way; Off only hides its live words. Applies right away, even while listening.
+                On: the speech engine re-reads the sentence about every second to show live text. Off: each sentence is transcribed once, when it ends, so the speech engine does less work. Gemini Live streams all audio either way; Off only hides its live words. Applies right away, even while listening.
               </p>
             {/if}
           </div>
@@ -863,45 +863,48 @@
 
           <div class="pt-2 border-t border-white/10 space-y-2">
             <div class="flex items-center gap-1.5 font-medium">
-              <span>Offline Voice Models (No Key Needed)</span>
-              <button type="button" onclick={() => toggleInfo('whisperModels')} class="text-slate-400 hover:text-emerald-300 cursor-pointer" title="What does this do?">
+              <span>Speech Models on this PC (No Key Needed)</span>
+              <button type="button" onclick={() => toggleInfo('asrModels')} class="text-slate-400 hover:text-emerald-300 cursor-pointer" title="What does this do?">
                 <Info class="w-3.5 h-3.5" />
               </button>
             </div>
-            {#if openInfoKey === 'whisperModels'}
+            {#if openInfoKey === 'asrModels'}
               <p class="text-[10px] text-emerald-200/90 bg-emerald-500/10 rounded-lg px-2.5 py-1.5">
-                Download once to turn speech into text locally on your PC. Small (~190 MB) works well on any laptop; Base (~60 MB) is fastest.
+                Download once to turn speech into text locally on your PC. TinyASR en-ru-uk is about 38 MB.
               </p>
             {/if}
-            {#each whisperModels as model (model.id)}
+            {#each asrModels as model (model.id)}
               <div class="flex items-center justify-between rounded-lg border border-white/10 bg-black/25 px-3 py-2">
                 <div>
-                  <div class="font-mono text-[11px] text-slate-200">
-                    {model.id} <span class="text-slate-400">· ~{model.approxMb} MB</span>
+                  <div class="text-[11px] text-slate-200">
+                    {model.label} <span class="text-slate-400">· {model.languages}{model.approxMb ? ` · ~${model.approxMb} MB` : ''}</span>
                   </div>
-                  <div class="text-[10px] text-slate-400">{model.filename}</div>
+                  <div class="text-[10px] font-mono text-slate-400">{model.id}</div>
                 </div>
                 <div class="flex items-center gap-2">
                   <button
                     type="button"
+                    disabled={!model.available}
                     onclick={() => {
                       const next = clonePlain(draft);
-                      next.whisperModel = model.id;
+                      next.sttEngine = model.engine;
                       commit(next);
                     }}
-                    class="rounded px-2 py-1 text-[10px] font-medium cursor-pointer {draft.whisperModel === model.id
+                    class="rounded px-2 py-1 text-[10px] font-medium cursor-pointer disabled:opacity-45 {draft.sttEngine === model.engine
                       ? 'bg-emerald-500/25 text-emerald-200'
                       : 'bg-white/10 text-slate-300'}"
                   >
-                    {draft.whisperModel === model.id ? 'Selected' : 'Select'}
+                    {draft.sttEngine === model.engine ? 'Selected' : 'Select'}
                   </button>
-                  {#if model.installed}
+                  {#if !model.available}
+                    <span class="text-[10px] font-mono text-amber-300">Coming in Phase 2</span>
+                  {:else if model.installed}
                     <span class="text-[10px] font-mono text-emerald-300">Ready</span>
                   {:else}
                     <button
                       type="button"
                       disabled={Boolean(downloadProgress && !downloadProgress.done && downloadProgress.status === 'downloading')}
-                      onclick={() => onDownloadWhisper(model.id)}
+                      onclick={() => onDownloadAsr(model.id)}
                       class="inline-flex items-center gap-1 rounded bg-cyan-500/20 hover:bg-cyan-500/35 disabled:opacity-45 px-2 py-1 text-[10px] font-medium text-cyan-200 cursor-pointer"
                     >
                       <Download class="w-3 h-3" />

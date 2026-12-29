@@ -82,7 +82,7 @@ impl GeminiLiveConfig {
             endpoint: GEMINI_LIVE_ENDPOINT.to_string(),
             api_key,
             model: normalize_model_name(&settings.gemini_live_model),
-            language_codes: language_hints(&settings.whisper_language),
+            language_codes: language_hints(&settings.asr_language),
             turn_silence: turn_silence_for(settings.vad_silence_ms),
             live_captions: settings.live_captions,
         }
@@ -623,7 +623,7 @@ fn with_settings_hint(message: String) -> String {
     if lower.contains("api key") || lower.contains("401") || lower.contains("403") {
         format!("{message} Check the Gemini key in Settings -> AI Models.")
     } else if lower.contains("not found") || lower.contains("not supported") {
-        format!("{message} Check the Gemini Live model in Settings -> Audio & Whisper.")
+        format!("{message} Check the Gemini Live model in Settings -> Audio & Speech.")
     } else {
         message
     }
@@ -1047,7 +1047,7 @@ mod tests {
         ));
         assert!(matches!(
             classify_close(1008, "models/x is not found for API version v1beta"),
-            SessionEnd::Fatal(message) if message.contains("Settings -> Audio & Whisper")
+            SessionEnd::Fatal(message) if message.contains("Settings -> Audio & Speech")
         ));
         assert!(matches!(
             classify_close(1011, "Internal error"),

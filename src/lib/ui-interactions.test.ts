@@ -139,12 +139,12 @@ describe('SettingsDrawer tabs & API key UI', () => {
           summary: 'ok',
         },
         apiKeysConfigured: {},
-        whisperModels: [],
+        asrModels: [],
         downloadProgress: null,
         profile: { resumeSummary: '', targetRole: '', jobDescription: '' },
         onSave: vi.fn(),
         onSaveKey,
-        onDownloadWhisper: vi.fn(),
+        onDownloadAsr: vi.fn(),
         onSaveProfile: vi.fn(),
         onClose: vi.fn(),
         onQuit: vi.fn(),
@@ -157,7 +157,7 @@ describe('SettingsDrawer tabs & API key UI', () => {
         b.textContent?.includes(label)
       ) as HTMLButtonElement;
 
-    findTab('Audio & Whisper').click();
+    findTab('Audio & Speech').click();
     flushSync();
     expect(target.textContent).toContain('Voice Recognition Engine');
 
@@ -419,7 +419,7 @@ describe('AnswerDeck auto-type Play/Pause/End & Pill settings click', () => {
   });
 });
 
-describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and Whisper controls', () => {
+describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and speech model controls', () => {
   it('renders single-session multi-source turns, loading state, voice button, New Session, and @TechyCSR link', () => {
     const target = document.createElement('div');
     document.body.appendChild(target);
@@ -550,7 +550,7 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and Whisper cont
     target.remove();
   });
 
-  it('opens Guide & Logs tab and exposes Pause/Cancel on Whisper download', () => {
+  it('opens Guide & Logs tab and exposes Pause/Cancel on speech model download', () => {
     const target = document.createElement('div');
     document.body.appendChild(target);
 
@@ -571,7 +571,7 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and Whisper cont
           summary: 'ok',
         },
         apiKeysConfigured: {},
-        whisperModels: [],
+        asrModels: [],
         downloadProgress: {
           modelId: 'small.q5_0',
           downloadedBytes: 5_242_880,
@@ -593,7 +593,7 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and Whisper cont
         ],
         onSave: vi.fn(),
         onSaveKey: vi.fn(),
-        onDownloadWhisper: vi.fn(),
+        onDownloadAsr: vi.fn(),
         onPauseDownload,
         onResumeDownload: vi.fn(),
         onCancelDownload,
@@ -623,7 +623,7 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and Whisper cont
     expect(target.textContent).toContain('All settings restored to factory defaults');
 
     const voiceTab = Array.from(target.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Audio & Whisper')
+      b.textContent?.includes('Audio & Speech')
     ) as HTMLButtonElement;
     voiceTab.click();
     flushSync();
@@ -632,7 +632,7 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and Whisper cont
     expect(infoBtn).not.toBeNull();
     infoBtn.click();
     flushSync();
-    expect(target.textContent).toContain('convert speech to text privately on your PC with zero API cost');
+    expect(target.textContent).toContain('turn speech into text on your PC as people speak, with no API cost');
 
     const pauseBtn = Array.from(target.querySelectorAll('button')).find((b) =>
       b.textContent?.includes('Pause')
@@ -744,12 +744,12 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and Whisper cont
           summary: 'ok',
         },
         apiKeysConfigured: {},
-        whisperModels: [],
+        asrModels: [],
         downloadProgress: null,
         profile: { resumeSummary: '', targetRole: '', jobDescription: '' },
         onSave: vi.fn(),
         onSaveKey: vi.fn(),
-        onDownloadWhisper: vi.fn(),
+        onDownloadAsr: vi.fn(),
         onSaveProfile: vi.fn(),
         onClose,
         onQuit: vi.fn(),
@@ -758,13 +758,13 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and Whisper cont
     flushSync();
 
     const voiceTab = Array.from(target.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Audio & Whisper')
+      b.textContent?.includes('Audio & Speech')
     ) as HTMLButtonElement;
     voiceTab.click();
     flushSync();
 
     const engineBtn = Array.from(target.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Offline Voice')
+      b.textContent?.includes('TinyASR (on this PC)')
     ) as HTMLButtonElement;
     engineBtn.click();
     flushSync();
@@ -798,9 +798,9 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and Whisper cont
         },
         listening: false,
         answerOpen: false,
-        voiceBlockedReason: 'Voice model (small.q5_0) not downloaded. Open Settings -> Audio & Whisper.',
+        voiceBlockedReason: 'Voice model (small.q5_0) not downloaded. Open Settings -> Audio & Speech.',
         aiBlockedReason: 'AI API key not set (Gemini). Open Settings -> AI Models.',
-        dropFeedback: 'Voice model (small.q5_0) not downloaded. Open Settings -> Audio & Whisper.',
+        dropFeedback: 'Voice model (small.q5_0) not downloaded. Open Settings -> Audio & Speech.',
         onSnap: vi.fn(),
         onSnip: vi.fn(),
         onToggleMic,
@@ -891,12 +891,12 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and Whisper cont
           summary: 'ok',
         },
         apiKeysConfigured: {},
-        whisperModels: [],
+        asrModels: [],
         downloadProgress: null,
         profile: { resumeSummary: '', targetRole: '', jobDescription: '' },
         onSave,
         onSaveKey: vi.fn(),
-        onDownloadWhisper: vi.fn(),
+        onDownloadAsr: vi.fn(),
         onSaveProfile: vi.fn(),
         onClose: vi.fn(),
         onQuit: vi.fn(),
@@ -931,12 +931,12 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and Whisper cont
           summary: 'ok',
         },
         apiKeysConfigured: {},
-        whisperModels: [],
+        asrModels: [],
         downloadProgress: null,
         profile: { resumeSummary: '', targetRole: '', jobDescription: '' },
         onSave: vi.fn(),
         onSaveKey: vi.fn(),
-        onDownloadWhisper: vi.fn(),
+        onDownloadAsr: vi.fn(),
         onSaveProfile: vi.fn(),
         onClose: vi.fn(),
         onQuit: vi.fn(),
@@ -1136,7 +1136,7 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and Whisper cont
           summary: 'ok',
         },
         apiKeysConfigured: {},
-        whisperModels: [],
+        asrModels: [],
         downloadProgress: null,
         profile: { resumeSummary: '', targetRole: '', jobDescription: '' },
         updateState: {
@@ -1152,7 +1152,7 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and Whisper cont
         requestedTab: { tab: 'about', tick: 1 },
         onSave: vi.fn(),
         onSaveKey: vi.fn(),
-        onDownloadWhisper: vi.fn(),
+        onDownloadAsr: vi.fn(),
         onSaveProfile: vi.fn(),
         onCheckForUpdate,
         onInstallUpdate,
@@ -1194,7 +1194,7 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and Whisper cont
           summary: 'ok',
         },
         apiKeysConfigured: {},
-        whisperModels: [],
+        asrModels: [],
         downloadProgress: null,
         profile: { resumeSummary: '', targetRole: '', jobDescription: '' },
         updateState: {
@@ -1209,7 +1209,7 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and Whisper cont
         requestedTab: { tab: 'about', tick: 2 },
         onSave: vi.fn(),
         onSaveKey: vi.fn(),
-        onDownloadWhisper: vi.fn(),
+        onDownloadAsr: vi.fn(),
         onSaveProfile: vi.fn(),
         onCheckForUpdate,
         onInstallUpdate,
@@ -1242,7 +1242,7 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and Whisper cont
           summary: 'ok',
         },
         apiKeysConfigured: {},
-        whisperModels: [],
+        asrModels: [],
         downloadProgress: null,
         profile: { resumeSummary: '', targetRole: '', jobDescription: '' },
         updateState: {
@@ -1255,7 +1255,7 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and Whisper cont
         },
         onSave: vi.fn(),
         onSaveKey: vi.fn(),
-        onDownloadWhisper: vi.fn(),
+        onDownloadAsr: vi.fn(),
         onSaveProfile: vi.fn(),
         onCheckForUpdate,
         onInstallUpdate,

@@ -1,0 +1,27 @@
+# Single source of truth for every number a card may show.
+# The copilot reads this file directly; cards quote values from here, never from the AI.
+currency: INR          # [fill in]
+updated: 2026-12-29    # change when prices change
+packages:
+  - sku: starter       # short id, used as the source tag: shared/pricing.yaml#starter
+    name: "[fill in]"
+    price: 0           # per billing period, in `currency`
+    billing: monthly   # monthly | annual | one_time
+    includes:
+      - "[fill in]"
+    limits:
+      - "[fill in: e.g. up to 5 users]"
+  - sku: pro
+    name: "[fill in]"
+    price: 0
+    billing: monthly
+    includes: []
+    limits: []
+discounts:
+  - id: annual
+    rule: "[fill in: e.g. 2 months free on annual billing]"
+    max_percent: 0
+    needs_approval_above_percent: 0
+terms:
+  min_contract_months: 0
+  payment: "[fill in: e.g. net 15]"

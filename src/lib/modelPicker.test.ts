@@ -103,13 +103,13 @@ describe('Model picker of an AI route', () => {
         settings: structuredClone(defaultSettings) as AppSettings,
         stealth: { captureExcluded: true, nonActivating: true, layeredStripped: true, summary: 'ok' },
         apiKeysConfigured: { gemini: true },
-        whisperModels: [],
+        asrModels: [],
         downloadProgress: null,
         profile: { resumeSummary: '', targetRole: '', jobDescription: '' },
         onSave,
         onSaveKey: vi.fn(),
         onListModels,
-        onDownloadWhisper: vi.fn(),
+        onDownloadAsr: vi.fn(),
         onSaveProfile: vi.fn(),
         onClose: vi.fn(),
         onQuit: vi.fn(),
@@ -171,7 +171,7 @@ describe('Model picker of an AI route', () => {
     document.body.appendChild(settingsTarget);
     const settingsCopy = structuredClone(defaultSettings) as AppSettings;
     const customListModels = vi.fn((provider: string) => {
-      if (provider !== 'ollama') return Promise.resolve([]);
+      if (provider !== 'custom') return Promise.resolve([]);
       ollamaCalls += 1;
       if (ollamaCalls === 1) {
         return new Promise<string[]>((resolve) => {
@@ -186,13 +186,13 @@ describe('Model picker of an AI route', () => {
         settings: settingsCopy,
         stealth: { captureExcluded: true, nonActivating: true, layeredStripped: true, summary: 'ok' },
         apiKeysConfigured: {},
-        whisperModels: [],
+        asrModels: [],
         downloadProgress: null,
         profile: { resumeSummary: '', targetRole: '', jobDescription: '' },
         onSave: vi.fn(),
         onSaveKey: vi.fn(),
         onListModels: customListModels,
-        onDownloadWhisper: vi.fn(),
+        onDownloadAsr: vi.fn(),
         onSaveProfile: vi.fn(),
         onClose: vi.fn(),
         onQuit: vi.fn(),
@@ -201,16 +201,16 @@ describe('Model picker of an AI route', () => {
     flushSync();
 
     const ollamaOpen = settingsTarget.querySelector(
-      'button[aria-label="Models that Ollama (Local) lists"]'
+      'button[aria-label="Models that OpenAI-Compatible lists"]'
     ) as HTMLButtonElement;
     ollamaOpen.click();
     flushSync();
 
-    // Update Ollama Base URL input while first fetch is still pending -> invalidates stale fetch
+    // Update the Custom Base URL input while first fetch is still pending -> invalidates stale fetch
     const ollamaUrlInput = Array.from(
       settingsTarget.querySelectorAll<HTMLInputElement>('input[placeholder="Base URL"]')
     )[0] as HTMLInputElement;
-    ollamaUrlInput.value = 'http://127.0.0.1:11435';
+    ollamaUrlInput.value = 'https://api.deepseek.com/v1';
     ollamaUrlInput.dispatchEvent(new Event('change', { bubbles: true }));
     flushSync();
 

@@ -267,7 +267,7 @@ mod tests {
             })
             .collect();
         assert!(lines.iter().any(|line| !line.is_final
-            && line.speaker == "interviewer"
+            && line.speaker == "client"
             && line.text == "Explain a hash"));
         let finals: Vec<_> = lines.iter().filter(|line| line.is_final).collect();
         assert_eq!(finals.len(), 1);

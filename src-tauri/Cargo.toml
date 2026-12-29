@@ -1,7 +1,7 @@
 [package]
 name = "opencluely"
 version = "2.1.0"
-description = "Private stealth desktop AI copilot built with Tauri v2 and Rust"
+description = "Sales Copilot: live call assistant built on OpenCluely V2 (Tauri v2 + Rust)"
 authors = ["TechyCSR", "OpenCluely Contributors"]
 license = "MIT"
 edition = "2024"
@@ -10,13 +10,6 @@ rust-version = "1.92"
 [lib]
 name = "opencluely_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
-
-# Optional GPU backends for local Whisper. The default build stays CPU-only, so the
-# installer needs no GPU runtime. Build with e.g. `npx tauri build --features gpu-cuda`.
-# With a GPU feature on, whisper-rs turns `use_gpu` on by default.
-[features]
-gpu-cuda = ["whisper-rs/cuda"]
-gpu-vulkan = ["whisper-rs/vulkan"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -40,7 +33,10 @@ eventsource-stream = "0.2"
 futures-util = "0.3"
 tokio-tungstenite = { version = "0.30", features = ["rustls-tls-native-roots"] }
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
-whisper-rs = "0.16"
+# Streaming speech recognition (Sales Copilot). tinyasr is GPL-3.0-or-later, models included:
+# a binary that links it must be distributed under the GPL. Pinned to a reviewed commit.
+tinyasr = { git = "https://github.com/dkaraush/tinyasr", rev = "8bdecc4d2bdd3eb53f3c7961372f8b102ea86dd0" }
+flate2 = "1"
 tauri-plugin-updater = "2"
 
 [target.'cfg(windows)'.dependencies]
