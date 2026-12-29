@@ -146,6 +146,8 @@ export type CardKind = 'answer' | 'pricing' | 'objection' | 'next_q';
 export interface ReplyCard {
   kind: CardKind;
   bullets: string[];
+  /** The same reply in a few sentences to read aloud. Can be empty. */
+  full: string;
   sources: string[];
   /** Why bullets were replaced, such as a price that pricing.yaml does not hold. */
   blocked: string[];
@@ -154,7 +156,8 @@ export interface ReplyCard {
 export interface ReplyCardEvent {
   /** Grows with each card; an event with a lower number is out of date. */
   seq: number;
-  status: 'loading' | 'ready' | 'empty' | 'error' | 'cancelled';
+  /** `bullets`: the bullets are ready, and the full answer still follows. */
+  status: 'loading' | 'bullets' | 'ready' | 'empty' | 'error' | 'cancelled';
   clientText?: string | null;
   card?: ReplyCard | null;
   warning?: string | null;

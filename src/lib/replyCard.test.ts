@@ -13,6 +13,7 @@ const ready: ReplyCardEvent = {
   card: {
     kind: 'pricing',
     bullets: ['Pro is ₹9,999 per month', 'It covers support', 'Start with Pro?'],
+    full: 'Pro is ₹9,999 per month, and support is included. Shall we start?',
     sources: ['shared/pricing.yaml#pro'],
     blocked: [],
   },
@@ -60,6 +61,18 @@ describe('reply cards', () => {
     expect(cardText(applyReplyCard(loading, { seq: 2, status: 'empty', clientText: 'So, anyway.' }))).toBeNull();
   });
 
+  it('shows the bullets while the full answer is still being written', () => {
+    const early = { ...ready.card!, full: '' };
+    const writing = applyReplyCard(EMPTY_REPLY, { seq: 1, status: 'bullets', card: early });
+    expect(cardText(writing)).toContain('It covers support');
+    expect(cardText(writing)).toContain('Writing the full answer');
+    expect(cardText(applyReplyCard(writing, ready))).not.toContain('Writing the full answer');
+    // The bullets stay when only the full answer fails.
+    const failed = cardText(applyReplyCard(writing, { seq: 1, status: 'error', error: 'HTTP 529' }));
+    expect(failed).toContain('It covers support');
+    expect(failed).toContain('HTTP 529');
+  });
+
   it('ignores a card that is out of date', () => {
     const stopped = applyReplyCard(EMPTY_REPLY, { seq: 5, status: 'cancelled' });
     expect(applyReplyCard(stopped, ready)).toBe(stopped);
@@ -68,6 +81,7 @@ describe('reply cards', () => {
   it('shows the bullets and the source, and nothing without a card', () => {
     const text = cardText(applyReplyCard(EMPTY_REPLY, ready));
     for (const bullet of ready.card!.bullets) expect(text).toContain(bullet);
+    expect(text).toContain('support is included');
     expect(text).toContain('Pricing');
     expect(text).toContain('shared/pricing.yaml#pro');
     expect(cardText(EMPTY_REPLY)).toBeNull();

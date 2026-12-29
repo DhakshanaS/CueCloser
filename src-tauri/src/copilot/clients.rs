@@ -585,7 +585,7 @@ mod tests {
             transcript: format!("Client: {turn}"),
             client_turn: turn.to_string(),
         };
-        let made = crate::copilot::auto_reply::make_card(&client, &settings, &question)
+        let made = crate::copilot::auto_reply::make_card(&client, &settings, &question, |_| {})
             .await
             .expect("a card");
         println!("{:#?}", made.card);

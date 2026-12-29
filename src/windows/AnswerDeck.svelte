@@ -492,6 +492,18 @@
               <li class="flex gap-2"><span class="text-emerald-300">•</span><span>{bullet}</span></li>
             {/each}
           </ul>
+          {#if reply.card.full}
+            <p
+              data-testid="full-answer"
+              class="max-h-40 overflow-y-auto hud-scroll border-t border-white/10 pt-1.5 text-[13px] leading-relaxed text-slate-200 select-text {reply.loading ? 'opacity-75' : ''}"
+            >
+              {reply.card.full}
+            </p>
+          {:else if reply.writing}
+            <p class="flex items-center gap-1.5 border-t border-white/10 pt-1.5 text-[11px] text-slate-400">
+              <Loader2 class="w-3 h-3 animate-spin text-emerald-300" /> Writing the full answer
+            </p>
+          {/if}
           {#if reply.card.blocked.length > 0}
             <p class="text-[10px] text-amber-200">Removed: {reply.card.blocked.join('; ')}</p>
           {/if}

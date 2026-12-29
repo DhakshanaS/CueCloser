@@ -78,6 +78,9 @@ skipped. Set `SALESCOPILOT_TEST_WAV_ME` to a second clip for two people talking 
   a card at each client turn end: it waits 500 ms (longer while the client still speaks, at most
   3 s), and a new client turn cancels it and asks again with both turns. Turns such as "okay" don't
   fire.
+- Each reply has 3 bullets and `full`, the same reply in a few sentences to read aloud. The bullets
+  show as soon as the AI has written them. Every bullet and every sentence goes through the price
+  and number check.
 - The client is heard only with the audio source **Both** or **Computer Speaker Only**.
 - Every request holds the whole call since you started listening (at most about 2 hours). The next
   start or a panic wipe forgets it, so stop listening after each call.

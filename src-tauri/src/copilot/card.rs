@@ -2,7 +2,7 @@
 //! show.
 
 use super::kb::KnowledgeBase;
-use super::pricing::Violation;
+use super::pricing::{KnownNumbers, Violation};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::fmt::Write as _;
@@ -27,8 +27,10 @@ pub struct ReplyCard {
     #[serde(rename = "kind")]
     pub card: CardKind,
     pub bullets: Vec<String>,
+    /// The same reply in a few sentences to read aloud. Empty when the AI gave none.
+    pub full: String,
     pub sources: Vec<String>,
-    /// What was wrong in each bullet that was replaced.
+    /// What was wrong in each bullet or sentence that was replaced.
     pub blocked: Vec<String>,
 }
 
@@ -37,6 +39,8 @@ struct RawCard {
     #[serde(default)]
     card: Value,
     bullets: Vec<String>,
+    #[serde(default)]
+    full: String,
     #[serde(default)]
     sources: Vec<String>,
 }
@@ -48,9 +52,10 @@ pub fn schema() -> Value {
         "properties": {
             "card": { "type": "string", "enum": ["answer", "pricing", "objection", "next_q"] },
             "bullets": { "type": "array", "items": { "type": "string" } },
+            "full": { "type": "string" },
             "sources": { "type": "array", "items": { "type": "string" } }
         },
-        "required": ["card", "bullets", "sources"],
+        "required": ["card", "bullets", "full", "sources"],
         "additionalProperties": false
     })
 }
@@ -62,9 +67,14 @@ pub fn system_prompt(kb: &KnowledgeBase) -> String {
         "You write reply cards for a salesperson on a live call. All knowledge base files are \
          below, so pick the one stage that fits and use that stage's inputs.\n\
          - Reply with one JSON object and nothing else, for example: \
-         {\"card\":\"next_q\",\"bullets\":[\"...\",\"...\",\"...\"],\"sources\":[\"shared/offerings.md\"]}\n\
+         {\"card\":\"next_q\",\"bullets\":[\"...\",\"...\",\"...\"],\"full\":\"...\",\"sources\":[\"shared/offerings.md\"]}\n\
          - `card` is one of: answer, pricing, objection, next_q. `bullets` holds exactly 3 texts \
          of at most 12 words each. Never leave it empty: when the client asked nothing, use next_q.\n\
+         - Write `full` after `bullets`: the same reply as 3 to 6 short sentences, at most 80 \
+         words, that the salesperson can read aloud instead of the bullets. Say the same things \
+         with the reason or a detail added, and cover every question the client asked. End with \
+         the question of the last bullet. All wording and truth rules for bullets hold here too, \
+         except the limit of 12 words.\n\
          - Use only facts from these files and the call. When the answer is not there, offer \
          to follow up in one bullet.\n\
          - Where CLAUDE.md or a stage file says how to word a card, follow it.\n\
@@ -119,18 +129,7 @@ pub fn build(raw: &str, kb: &KnowledgeBase, transcript: &str) -> Result<Option<R
     let json = json_object(raw).ok_or("The AI did not return a card (no JSON in its reply)")?;
     let parsed: RawCard = serde_json::from_str(json)
         .map_err(|e| format!("The AI returned a card this app can't read: {e}"))?;
-    let bullets: Vec<String> = parsed
-        .bullets
-        .iter()
-        .map(|b| {
-            b.trim()
-                .trim_start_matches(['-', '•', '*'])
-                .trim()
-                .to_string()
-        })
-        .filter(|b| !b.is_empty())
-        .take(BULLETS)
-        .collect();
+    let bullets = clean_bullets(&parsed.bullets);
     if bullets.is_empty() {
         return Ok(None);
     }
@@ -143,39 +142,133 @@ pub fn build(raw: &str, kb: &KnowledgeBase, transcript: &str) -> Result<Option<R
 
     // The kind is only the label on the card, so a wrong one must not cost the bullets.
     let kind = serde_json::from_value(parsed.card).unwrap_or(CardKind::Answer);
-    let known = kb.known_numbers(transcript);
-    let mut sources: Vec<String> = Vec::new();
-    let mut blocked = Vec::new();
-    let bullets = bullets
-        .into_iter()
-        .map(|bullet| match kb.pricing.check_bullet(&bullet, &known) {
-            Ok(found) => {
-                sources.extend(found);
-                bullet
-            }
-            Err(Violation::Price(what)) => {
-                blocked.push(format!("{what} is not in pricing.yaml"));
-                PRICE_BLOCKED.to_string()
-            }
-            Err(Violation::Number(what)) => {
-                blocked.push(format!("{what} is not in the knowledge base"));
-                NUMBER_BLOCKED.to_string()
-            }
-        })
-        .collect();
-    sources.extend(parsed.sources.iter().filter_map(|s| kb.resolve_source(s)));
-    let mut unique = Vec::new();
-    for source in sources {
-        if !unique.contains(&source) {
-            unique.push(source);
+    let mut check = Checker::new(kb, transcript);
+    let bullets = bullets.into_iter().map(|b| check.line(b)).collect();
+    let mut sentences: Vec<String> = Vec::new();
+    for sentence in sentences_of(&parsed.full) {
+        let sentence = check.line(sentence);
+        // Two blocked sentences become the same promise. Say it once.
+        if !sentences.contains(&sentence) {
+            sentences.push(sentence);
         }
     }
+    let named = parsed.sources.iter().filter_map(|s| kb.resolve_source(s));
+    check.sources.extend(named);
     Ok(Some(ReplyCard {
         card: kind,
         bullets,
-        sources: unique,
-        blocked,
+        full: sentences.join(" "),
+        sources: unique(check.sources),
+        blocked: unique(check.blocked),
     }))
+}
+
+/// The card with only its bullets, as soon as the unfinished reply holds all of them.
+pub fn early_bullets(raw: &str, kb: &KnowledgeBase, transcript: &str) -> Option<ReplyCard> {
+    let bullets = clean_bullets(&value_of::<Vec<String>>(raw, "bullets")?);
+    if bullets.len() < BULLETS {
+        return None;
+    }
+    let mut check = Checker::new(kb, transcript);
+    Some(ReplyCard {
+        card: value_of(raw, "card").unwrap_or(CardKind::Answer),
+        bullets: bullets.into_iter().map(|b| check.line(b)).collect(),
+        full: String::new(),
+        sources: unique(check.sources),
+        blocked: unique(check.blocked),
+    })
+}
+
+/// The value of a key in JSON that may still be cut off. `None` until the value is complete.
+fn value_of<T: serde::de::DeserializeOwned>(raw: &str, key: &str) -> Option<T> {
+    let (_, rest) = raw.split_once(&format!("\"{key}\""))?;
+    let value = rest.trim_start().strip_prefix(':')?;
+    serde_json::Deserializer::from_str(value)
+        .into_iter::<T>()
+        .next()?
+        .ok()
+}
+
+fn clean_bullets(raw: &[String]) -> Vec<String> {
+    raw.iter()
+        .map(|b| b.trim().trim_start_matches(['-', '•', '*']).trim())
+        .filter(|b| !b.is_empty())
+        .take(BULLETS)
+        .map(str::to_string)
+        .collect()
+}
+
+/// Replaces lines with a price or number that the KB does not hold.
+struct Checker<'a> {
+    kb: &'a KnowledgeBase,
+    known: KnownNumbers,
+    sources: Vec<String>,
+    blocked: Vec<String>,
+}
+
+impl<'a> Checker<'a> {
+    fn new(kb: &'a KnowledgeBase, transcript: &str) -> Self {
+        Self {
+            kb,
+            known: kb.known_numbers(transcript),
+            sources: Vec::new(),
+            blocked: Vec::new(),
+        }
+    }
+
+    fn line(&mut self, line: String) -> String {
+        match self.kb.pricing.check_bullet(&line, &self.known) {
+            Ok(found) => {
+                self.sources.extend(found);
+                line
+            }
+            Err(Violation::Price(what)) => {
+                self.blocked.push(format!("{what} is not in pricing.yaml"));
+                PRICE_BLOCKED.to_string()
+            }
+            Err(Violation::Number(what)) => {
+                self.blocked
+                    .push(format!("{what} is not in the knowledge base"));
+                NUMBER_BLOCKED.to_string()
+            }
+        }
+    }
+}
+
+fn unique(items: Vec<String>) -> Vec<String> {
+    let mut out = Vec::new();
+    for item in items {
+        if !out.contains(&item) {
+            out.push(item);
+        }
+    }
+    out
+}
+
+/// Splits a text into sentences. "Rs. 4,999" and "3.5" stay whole.
+fn sentences_of(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut open = String::new();
+    let words: Vec<&str> = text.split_whitespace().collect();
+    for (i, word) in words.iter().enumerate() {
+        if !open.is_empty() {
+            open.push(' ');
+        }
+        open.push_str(word);
+        let ends = word
+            .trim_end_matches(['"', '\'', ')', '”', '’'])
+            .ends_with(['.', '?', '!']);
+        let next_is_number = words
+            .get(i + 1)
+            .is_some_and(|next| next.starts_with(|c: char| c.is_ascii_digit()));
+        if ends && !next_is_number {
+            out.push(std::mem::take(&mut open));
+        }
+    }
+    if !open.is_empty() {
+        out.push(open);
+    }
+    out
 }
 
 /// The outermost `{...}`, without code fences or text around it.
@@ -219,6 +312,34 @@ mod tests {
         );
         assert_eq!(card.blocked.len(), 2);
         assert!(card.sources.is_empty());
+    }
+
+    #[test]
+    fn the_full_answer_is_checked_sentence_by_sentence() {
+        let dir = TempKb::new();
+        let kb = load(&dir.0).unwrap();
+        let raw = r#"{"card":"pricing","bullets":["a","b","c"],"full":"Pro is Rs. 9,999 per month. Or take ₹7,500 now! Or ₹6,000 later. Does that work?","sources":[]}"#;
+        let card = build(raw, &kb, "").unwrap().unwrap();
+        assert_eq!(
+            card.full,
+            format!("Pro is Rs. 9,999 per month. {PRICE_BLOCKED} Does that work?")
+        );
+        assert_eq!(card.blocked.len(), 2);
+        assert_eq!(card.sources, ["shared/pricing.yaml#pro"]);
+    }
+
+    #[test]
+    fn bullets_come_before_the_full_answer_is_written() {
+        let dir = TempKb::new();
+        let kb = load(&dir.0).unwrap();
+        let raw = r#"{"card":"pricing","bullets":["Pro is ₹7,500","b","Shall we?"],"full":"Pro is"#;
+        let early = early_bullets(raw, &kb, "").unwrap();
+        assert_eq!(early.card, CardKind::Pricing);
+        assert_eq!(early.bullets, [PRICE_BLOCKED, "b", "Shall we?"]);
+        assert!(early.full.is_empty());
+        for cut in ["", r#"{"card":"pricing","bullets":["a","b","c""#] {
+            assert_eq!(early_bullets(cut, &kb, ""), None, "{cut}");
+        }
     }
 
     #[test]

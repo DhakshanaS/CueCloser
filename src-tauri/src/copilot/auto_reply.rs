@@ -329,6 +329,14 @@ impl AutoReply {
         let _ = app.emit(PENDING_EVENT, self.pending());
     }
 
+    /// Runs `publish` only while this card is still the newest.
+    fn if_newest(&self, seq: u64, publish: impl FnOnce()) {
+        let inner = self.lock();
+        if inner.seq == seq {
+            publish();
+        }
+    }
+
     /// Stops the current request and forgets the call. Returns the new sequence number.
     fn reset(&self) -> u64 {
         let mut inner = self.lock();
@@ -432,7 +440,8 @@ const PENDING_EVENT: &str = "copilot:pending";
 #[serde(rename_all = "camelCase")]
 struct CardEvent {
     seq: u64,
-    /// "loading", "ready", "empty", "error" or "cancelled".
+    /// "loading", "bullets" (the full answer still follows), "ready", "empty", "error" or
+    /// "cancelled".
     status: &'static str,
     client_text: Option<String>,
     card: Option<ReplyCard>,
@@ -526,7 +535,23 @@ async fn answer(app: AppHandle, question: Question) {
     event.client_text = Some(question.client_turn.clone());
     let result = tokio::time::timeout(
         CARD_TIMEOUT,
-        make_card(&state.pipeline.stream_client, &settings, &question),
+        make_card(
+            &state.pipeline.stream_client,
+            &settings,
+            &question,
+            |card| {
+                info!(
+                    seq = question.seq,
+                    ms = asked.elapsed().as_millis() as u64,
+                    "reply bullets ready"
+                );
+                let mut event = CardEvent::new(question.seq, "bullets");
+                event.card = Some(card);
+                state.auto_reply.if_newest(question.seq, || {
+                    let _ = app.emit(CARD_EVENT, event);
+                });
+            },
+        ),
     )
     .await
     .unwrap_or_else(|_| Err(format!("No reply card within {} s", CARD_TIMEOUT.as_secs())));
@@ -580,11 +605,13 @@ pub struct MadeCard {
     pub model: String,
 }
 
-/// Loads the knowledge base, asks the AI, and checks its card.
+/// Loads the knowledge base, asks the AI, and checks its card. `on_bullets` gets the bullets
+/// while the AI still writes the full answer.
 pub async fn make_card(
     client: &reqwest::Client,
     settings: &AppSettings,
     question: &Question,
+    on_bullets: impl Fn(ReplyCard),
 ) -> Result<MadeCard, String> {
     if let Some(err) = ai_routes_readiness_error(&settings.routes) {
         return Err(err);
@@ -604,6 +631,7 @@ pub async fn make_card(
         ..Default::default()
     };
     let mut raw = String::new();
+    let mut bullets_sent = false;
     let (mut provider, mut model) = (String::new(), String::new());
     run_with_failover(
         client,
@@ -613,10 +641,19 @@ pub async fn make_card(
         |delta| match delta.kind {
             "start" => {
                 raw.clear();
+                bullets_sent = false;
                 provider = delta.provider.unwrap_or_default();
                 model = delta.model.unwrap_or_default();
             }
-            "chunk" => raw.push_str(delta.text.as_deref().unwrap_or_default()),
+            "chunk" => {
+                raw.push_str(delta.text.as_deref().unwrap_or_default());
+                if !bullets_sent
+                    && let Some(card) = card::early_bullets(&raw, &kb, &question.transcript)
+                {
+                    bullets_sent = true;
+                    on_bullets(card);
+                }
+            }
             _ => {}
         },
     )
@@ -914,7 +951,7 @@ mod tests {
             client_turn: "How much is the Pro package per month?".to_string(),
         };
         let started = Instant::now();
-        let made = make_card(&reqwest::Client::new(), &settings, &question)
+        let made = make_card(&reqwest::Client::new(), &settings, &question, |_| {})
             .await
             .expect("a card");
         let card = made.card.expect("bullets");
@@ -955,20 +992,31 @@ mod tests {
                     transcript: call.replace(" | ", "\n"),
                     client_turn: last.trim().to_string(),
                 };
-                (call, make_card(client, settings, &question).await)
+                let started = Instant::now();
+                let bullets_at = std::cell::Cell::new(None);
+                let made = make_card(client, settings, &question, |_| {
+                    bullets_at.set(Some(started.elapsed()));
+                })
+                .await;
+                (call, made, bullets_at.get(), started.elapsed())
             }
         });
         use futures_util::StreamExt;
         let mut cards = futures_util::stream::iter(cards).buffered(3);
         let mut failed = 0;
-        while let Some((call, made)) = cards.next().await {
-            println!("\n> {call}");
+        while let Some((call, made, bullets_at, all_at)) = cards.next().await {
+            println!("\n> {call}\n  bullets after {bullets_at:?}, all after {all_at:?}");
             match made.map(|m| m.card) {
                 Ok(Some(card)) => {
                     println!("  {:?} {:?} {:?}", card.card, card.sources, card.blocked);
                     for bullet in card.bullets {
                         println!("  {:>2} words: {bullet}", bullet.split_whitespace().count());
                     }
+                    println!(
+                        "  full, {} words: {}",
+                        card.full.split_whitespace().count(),
+                        card.full
+                    );
                 }
                 other => {
                     failed += 1;

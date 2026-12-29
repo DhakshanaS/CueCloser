@@ -3,6 +3,8 @@ import type { CardKind, ReplyCard, ReplyCardEvent } from './types';
 export interface ReplyState {
   seq: number;
   loading: boolean;
+  /** The bullets are here and the full answer is still being written. */
+  writing: boolean;
   clientText: string;
   card: ReplyCard | null;
   error: string | null;
@@ -14,6 +16,7 @@ export interface ReplyState {
 export const EMPTY_REPLY: ReplyState = {
   seq: 0,
   loading: false,
+  writing: false,
   clientText: '',
   card: null,
   error: null,
@@ -35,11 +38,14 @@ export function applyReplyCard(state: ReplyState, event: ReplyCardEvent): ReplyS
   const clientText = event.clientText ?? state.clientText;
   switch (event.status) {
     case 'loading':
-      return { ...state, seq: event.seq, loading: true, clientText, error: null };
+      return { ...state, seq: event.seq, loading: true, writing: false, clientText, error: null };
+    case 'bullets':
+      return { ...EMPTY_REPLY, seq: event.seq, writing: true, clientText, card: event.card ?? null };
     case 'ready':
       return {
         seq: event.seq,
         loading: false,
+        writing: false,
         clientText,
         card: event.card ?? null,
         error: null,
@@ -48,6 +54,10 @@ export function applyReplyCard(state: ReplyState, event: ReplyCardEvent): ReplyS
         latencyMs: event.latencyMs ?? null,
       };
     case 'error':
+      // You may be reading these bullets aloud. Only the full answer is missing.
+      if (state.writing) {
+        return { ...state, writing: false, error: event.error ?? 'The full answer failed' };
+      }
       // The old card answers another question, so it goes away.
       return {
         ...EMPTY_REPLY,
@@ -59,6 +69,6 @@ export function applyReplyCard(state: ReplyState, event: ReplyCardEvent): ReplyS
       // Nothing to say, and the old card answers another question.
       return { ...EMPTY_REPLY, seq: event.seq };
     case 'cancelled':
-      return { ...state, seq: event.seq, loading: false };
+      return { ...state, seq: event.seq, loading: false, writing: false };
   }
 }
