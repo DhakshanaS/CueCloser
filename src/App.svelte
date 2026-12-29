@@ -681,9 +681,6 @@
       void hud.requestMacosPermission(kind).then((p) => (macosPermissions = p)).catch(() => {})}
     onRefreshMacosPermissions={() =>
       void hud.checkMacosPermissions().then((p) => (macosPermissions = p)).catch(() => {})}
-    onCheckForUpdate={() => void hud.checkForUpdate().then((st) => (updateState = st)).catch(() => {})}
-    onInstallUpdate={() => void hud.installAppUpdate().then((st) => (updateState = st)).catch(() => {})}
-    onCancelUpdate={() => void hud.cancelAppUpdate().then((st) => (updateState = st)).catch(() => {})}
     onListModels={(provider, key, baseUrl) => hud.listProviderModels(provider, key, baseUrl)}
     onCheckKb={(dir) => hud.getSalesKbStatus(dir)}
     onPickKbFolder={(dir) => hud.pickSalesKbDir(dir)}

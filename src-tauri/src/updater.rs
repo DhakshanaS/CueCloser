@@ -469,6 +469,18 @@ pub fn format_check_error(err: &UpdaterError) -> String {
 mod tests {
     use super::*;
 
+    /// This is a fork: the original project's updates would replace it with the original app.
+    #[test]
+    fn updates_from_the_original_project_stay_off() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(
+            config["plugins"]["updater"]["endpoints"],
+            serde_json::json!([])
+        );
+        assert_eq!(config["bundle"]["createUpdaterArtifacts"], false);
+    }
+
     #[test]
     fn percent_computation_handles_zero_and_caps_at_100() {
         assert_eq!(compute_download_percent(1024, None), 0);

@@ -1680,9 +1680,6 @@ pub fn run() {
                 let current = st.settings.lock().map(|s| s.clone()).unwrap_or_default();
                 st.coordinator
                     .ensure_startup_surfaces(&startup_handle, &current);
-
-                tokio::time::sleep(std::time::Duration::from_millis(1600)).await;
-                let _ = st.updater.check_for_update(&startup_handle, true).await;
             });
             info!("OpenCluely V2 HUD & Native Core active");
             Ok(())

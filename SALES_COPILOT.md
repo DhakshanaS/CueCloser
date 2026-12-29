@@ -120,6 +120,15 @@ the folder and `SALESCOPILOT_TEST_CALLS` to a text file (one call per line, turn
 `sales-kb/` follows ICM. Fill it in using `sales-kb/README.md`. Every price lives in
 `sales-kb/shared/pricing.yaml` only.
 
+## Install on Windows
+
+`npx tauri build -- -j 2` writes the installer to `src-tauri/target/release/bundle/nsis/`. Use
+`npx tauri dev` only while changing the code. To update the installed app, build again and run the
+new installer: settings, keys and the client files stay.
+
+Updates from the original project are off (`plugins.updater.endpoints` is empty), because they would
+replace this app with the original one.
+
 ## Licences
 
 - OpenCluely: MIT (see `LICENSE`).
