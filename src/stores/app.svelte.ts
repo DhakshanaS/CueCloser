@@ -322,6 +322,9 @@ export function createHudClient() {
     async getSalesKbStatus(dir: string): Promise<KbStatus> {
       return invoke<KbStatus>('get_sales_kb_status', { dir });
     },
+    async pickSalesKbDir(dir: string): Promise<string | null> {
+      return invoke<string | null>('pick_sales_kb_dir', { dir });
+    },
     onReplyCard(cb: (event: ReplyCardEvent) => void) {
       return listen<ReplyCardEvent>('copilot:card', (e) => cb(e.payload));
     },

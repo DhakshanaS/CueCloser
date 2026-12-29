@@ -66,6 +66,7 @@
     onSave: (next: AppSettings) => void;
     /** Reads the knowledge base folder; throws with the reason on failure. */
     onCheckKb?: (dir: string) => Promise<KbStatus>;
+    onPickKbFolder?: (dir: string) => Promise<string | null>;
     onSaveKey: (provider: string, key: string) => void;
     onVerifyKey?: (provider: LlmProviderId, key?: string, baseUrl?: string) => Promise<string>;
     onDownloadAsr: (modelId: string) => void;
@@ -109,6 +110,7 @@
     onRefreshMacosPermissions,
     onSave,
     onCheckKb,
+    onPickKbFolder,
     onSaveKey,
     onVerifyKey,
     onDownloadAsr,
@@ -278,6 +280,7 @@
 
   let kbStatus = $state<KbStatus | null>(null);
   let kbError = $state<string | null>(null);
+  let pickingKb = $state(false);
 
   async function checkKb() {
     if (!onCheckKb) return;
@@ -287,6 +290,27 @@
     } catch (err) {
       kbStatus = null;
       kbError = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  function setKbFolder(dir: string) {
+    const next = clonePlain(draft);
+    next.salesKbDir = dir;
+    commit(next);
+    void checkKb();
+  }
+
+  async function pickKbFolder() {
+    if (!onPickKbFolder || pickingKb) return;
+    pickingKb = true;
+    try {
+      const dir = await onPickKbFolder(draft.salesKbDir);
+      if (dir) setKbFolder(dir);
+    } catch (err) {
+      kbStatus = null;
+      kbError = err instanceof Error ? err.message : String(err);
+    } finally {
+      pickingKb = false;
     }
   }
 
@@ -790,15 +814,21 @@
                 type="text"
                 aria-label="Knowledge base folder"
                 value={draft.salesKbDir}
-                onchange={(e) => {
-                  const next = clonePlain(draft);
-                  next.salesKbDir = e.currentTarget.value.trim();
-                  commit(next);
-                  void checkKb();
-                }}
+                onchange={(e) => setKbFolder(e.currentTarget.value.trim())}
                 placeholder="Knowledge base folder (empty: the sales-kb folder of this app)"
                 class="flex-1 rounded-lg border border-white/10 bg-black/35 px-2.5 py-1.5 text-[11px] font-mono text-slate-100 outline-none focus:border-emerald-400/50"
               />
+              {#if onPickKbFolder}
+                <button
+                  type="button"
+                  disabled={pickingKb}
+                  onclick={() => void pickKbFolder()}
+                  title="Pick the top folder of your ICM knowledge base. The folder window can be seen on a shared screen."
+                  class="rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 disabled:opacity-50 px-2 py-1.5 text-[11px] text-emerald-100 cursor-pointer"
+                >
+                  Browse
+                </button>
+              {/if}
               {#if onCheckKb}
                 <button
                   type="button"

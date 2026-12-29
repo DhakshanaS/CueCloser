@@ -63,7 +63,10 @@ pub fn system_prompt(kb: &KnowledgeBase) -> String {
          - Reply with one JSON object and nothing else, for example: \
          {\"card\":\"next_q\",\"bullets\":[\"...\",\"...\",\"...\"],\"sources\":[\"shared/offerings.md\"]}\n\
          - `card` is one of: answer, pricing, objection, next_q. `bullets` holds exactly 3 texts \
-         of at most 12 words each.\n\
+         of at most 12 words each. When the client asked nothing, use next_q and give 3 \
+         questions to ask.\n\
+         - Use only facts from these files and the call. When the answer is not there, say so \
+         in one bullet and offer to follow up.\n\
          - Write every price, percentage and count in digits, and copy prices exactly with \
          their currency and billing period. Never calculate a new price.\n\
          - `sources` holds file paths from the KB folder, and `shared/pricing.yaml#<id>` for prices.\n\
@@ -97,8 +100,8 @@ pub fn user_prompt(transcript: &str, client_turn: &str) -> String {
 }
 
 /// Reads the AI's reply and checks it. A bullet with a price or number that the KB does not hold
-/// is replaced, never shown.
-pub fn build(raw: &str, kb: &KnowledgeBase, transcript: &str) -> Result<ReplyCard, String> {
+/// is replaced, never shown. `None` when the AI had nothing to say.
+pub fn build(raw: &str, kb: &KnowledgeBase, transcript: &str) -> Result<Option<ReplyCard>, String> {
     let json = json_object(raw).ok_or("The AI did not return a card (no JSON in its reply)")?;
     let parsed: RawCard = serde_json::from_str(json)
         .map_err(|e| format!("The AI returned a card this app can't read: {e}"))?;
@@ -114,6 +117,9 @@ pub fn build(raw: &str, kb: &KnowledgeBase, transcript: &str) -> Result<ReplyCar
         .filter(|b| !b.is_empty())
         .take(BULLETS)
         .collect();
+    if bullets.is_empty() {
+        return Ok(None);
+    }
     if bullets.len() < BULLETS {
         return Err(format!(
             "The AI returned {} bullets instead of {BULLETS}",
@@ -150,12 +156,12 @@ pub fn build(raw: &str, kb: &KnowledgeBase, transcript: &str) -> Result<ReplyCar
             unique.push(source);
         }
     }
-    Ok(ReplyCard {
+    Ok(Some(ReplyCard {
         card: kind,
         bullets,
         sources: unique,
         blocked,
-    })
+    }))
 }
 
 /// The outermost `{...}`, without code fences or text around it.
@@ -175,7 +181,9 @@ mod tests {
         let dir = TempKb::new();
         let kb = load(&dir.0).unwrap();
         let raw = "```json\n{\"card\":\"pricing\",\"bullets\":[\"- Pro is ₹9,999 per month\",\"It covers your 40 users\",\"Want to start with Pro?\"],\"sources\":[\"shared/offerings.md\",\"made/up.md\"]}\n```";
-        let card = build(raw, &kb, "Client: we have 40 users").unwrap();
+        let card = build(raw, &kb, "Client: we have 40 users")
+            .unwrap()
+            .unwrap();
         assert_eq!(card.card, CardKind::Pricing);
         assert_eq!(card.bullets[0], "Pro is ₹9,999 per month");
         assert_eq!(
@@ -190,7 +198,7 @@ mod tests {
         let dir = TempKb::new();
         let kb = load(&dir.0).unwrap();
         let raw = r#"{"card":"pricing","bullets":["Pro is ₹7,500 per month","Live in 14 days","Shall we start?"],"sources":[]}"#;
-        let card = build(raw, &kb, "Client: is it 7500?").unwrap();
+        let card = build(raw, &kb, "Client: is it 7500?").unwrap().unwrap();
         assert_eq!(
             card.bullets,
             [PRICE_BLOCKED, NUMBER_BLOCKED, "Shall we start?"]
@@ -210,7 +218,19 @@ mod tests {
             assert!(build(raw, &kb, "").is_err(), "{raw}");
         }
         let odd = r#"{"card":"pro_price","bullets":["a","b","c"],"sources":[]}"#;
-        assert_eq!(build(odd, &kb, "").unwrap().card, CardKind::Answer);
+        assert_eq!(build(odd, &kb, "").unwrap().unwrap().card, CardKind::Answer);
+    }
+
+    #[test]
+    fn a_reply_without_bullets_is_no_card() {
+        let dir = TempKb::new();
+        let kb = load(&dir.0).unwrap();
+        for raw in [
+            r#"{"card":"next_q","bullets":[],"sources":[]}"#,
+            r#"{"card":"next_q","bullets":["", " - "],"sources":[]}"#,
+        ] {
+            assert_eq!(build(raw, &kb, "").unwrap(), None, "{raw}");
+        }
     }
 
     #[test]

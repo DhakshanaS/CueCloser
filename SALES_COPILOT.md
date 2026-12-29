@@ -78,6 +78,11 @@ skipped. Set `SALESCOPILOT_TEST_BUSY=6` to keep the CPU busy meanwhile.
   audio source **Both** or **Computer Speaker Only**.
 - `copilot/kb.rs`: reads the whole `sales-kb/` folder again for each card and leaves out lines
   that still say `[fill in`. **Check** in Settings lists what is missing.
+- To use your own folder: **Settings -> Audio & Speech -> Browse**, then pick the top folder of
+  your ICM structure (the one with `CLAUDE.md` or `CONTEXT.md`). It counts from the next card on.
+  Prices must be in `shared/pricing.yaml`, in the format of `sales-kb/shared/pricing.yaml`.
+  Only `.md` and `.yaml` files are read, at most 200 KB together.
+- When the AI has nothing to say, no card shows and the next card covers that turn too.
 - `copilot/pricing.rs`: validates `pricing.yaml` and checks every number in every bullet. A price
   must match a package, its currency and its billing period. A bullet that fails is replaced with
   an offer to confirm, never shown.

@@ -55,6 +55,9 @@ export function applyReplyCard(state: ReplyState, event: ReplyCardEvent): ReplyS
         clientText,
         error: event.error ?? 'The reply card failed',
       };
+    case 'empty':
+      // Nothing to say, and the old card answers another question.
+      return { ...EMPTY_REPLY, seq: event.seq };
     case 'cancelled':
       return { ...state, seq: event.seq, loading: false };
   }

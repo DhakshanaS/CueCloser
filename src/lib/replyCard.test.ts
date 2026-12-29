@@ -58,6 +58,11 @@ describe('reply cards', () => {
     expect(failed.error).toBe('HTTP 401');
   });
 
+  it('shows nothing when the AI had nothing to say', () => {
+    const loading = applyReplyCard(applyReplyCard(EMPTY_REPLY, ready), { seq: 2, status: 'loading' });
+    expect(cardText(applyReplyCard(loading, { seq: 2, status: 'empty', clientText: 'So, anyway.' }))).toBeNull();
+  });
+
   it('ignores a card that is out of date', () => {
     const stopped = applyReplyCard(EMPTY_REPLY, { seq: 5, status: 'cancelled' });
     expect(applyReplyCard(stopped, ready)).toBe(stopped);

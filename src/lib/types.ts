@@ -170,7 +170,7 @@ export interface ReplyCard {
 export interface ReplyCardEvent {
   /** Grows with each card; an event with a lower number is out of date. */
   seq: number;
-  status: 'loading' | 'ready' | 'error' | 'cancelled';
+  status: 'loading' | 'ready' | 'empty' | 'error' | 'cancelled';
   clientText?: string | null;
   card?: ReplyCard | null;
   warning?: string | null;

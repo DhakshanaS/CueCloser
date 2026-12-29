@@ -577,6 +577,32 @@ async fn get_sales_kb_status(dir: String) -> Result<KbStatus, String> {
     Ok(kb::load(&dir)?.status(&dir))
 }
 
+/// Lets the user pick the knowledge base folder. `None` when they cancel.
+#[tauri::command]
+async fn pick_sales_kb_dir(
+    window: tauri::WebviewWindow,
+    dir: String,
+) -> Result<Option<String>, String> {
+    #[cfg(target_os = "windows")]
+    {
+        let owner = window.hwnd().map(|h| h.0 as isize).unwrap_or_default();
+        let start = kb::find_dir(&dir).unwrap_or_else(|_| dir.trim().into());
+        let (done, picked) = tokio::sync::oneshot::channel();
+        std::thread::spawn(move || {
+            let title = "Select the knowledge base folder";
+            let _ = done.send(platform::windows::folder_dialog::pick_folder(
+                owner, title, &start,
+            ));
+        });
+        picked.await.map_err(|e| e.to_string())?
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (window, dir);
+        Err("Type the folder path instead: the folder dialog is only on Windows".to_string())
+    }
+}
+
 #[tauri::command]
 fn stop_listening(app: AppHandle, state: State<AppState>) -> Result<(), String> {
     state.pipeline.stop_listening()?;
@@ -1931,6 +1957,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_app_state,
             get_sales_kb_status,
+            pick_sales_kb_dir,
             get_github_repo_stats,
             update_settings,
             reset_settings_to_defaults,

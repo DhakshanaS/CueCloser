@@ -43,7 +43,7 @@ pub fn find_dir(setting: &str) -> Result<PathBuf, String> {
             Ok(dir)
         } else {
             Err(format!(
-                "No knowledge base in {setting}: CLAUDE.md is missing. Check the folder in Settings -> Audio & Speech."
+                "No knowledge base in {setting}: it has no CLAUDE.md or CONTEXT.md. Pick the top folder of your ICM structure in Settings -> Audio & Speech."
             ))
         };
     }
@@ -59,7 +59,9 @@ pub fn find_dir(setting: &str) -> Result<PathBuf, String> {
 }
 
 fn is_kb(dir: &Path) -> bool {
-    dir.join("CLAUDE.md").is_file()
+    ["CLAUDE.md", "CONTEXT.md"]
+        .iter()
+        .any(|name| dir.join(name).is_file())
 }
 
 /// Reads the folder again for every card, so an edit counts from the next reply on.
@@ -323,6 +325,9 @@ pub(crate) mod tests {
         let kb = load(&dir.0).unwrap();
         assert_eq!(kb.warnings.len(), 2, "{:?}", kb.warnings);
         assert!(find_dir(&dir.0.join("nowhere").to_string_lossy()).is_err());
+        assert!(find_dir(&dir.0.to_string_lossy()).is_ok());
+        assert!(find_dir(&dir.0.join("shared").to_string_lossy()).is_err());
+        fs::remove_file(dir.0.join("CLAUDE.md")).unwrap();
         assert!(find_dir(&dir.0.to_string_lossy()).is_ok());
     }
 

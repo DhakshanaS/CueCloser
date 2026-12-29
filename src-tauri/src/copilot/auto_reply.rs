@@ -281,7 +281,7 @@ const CARD_EVENT: &str = "copilot:card";
 #[serde(rename_all = "camelCase")]
 struct CardEvent {
     seq: u64,
-    /// "loading", "ready", "error" or "cancelled".
+    /// "loading", "ready", "empty", "error" or "cancelled".
     status: &'static str,
     client_text: Option<String>,
     card: Option<ReplyCard>,
@@ -354,20 +354,33 @@ async fn answer(app: AppHandle, question: Question) {
     )
     .await
     .unwrap_or_else(|_| Err(format!("No reply card within {} s", CARD_TIMEOUT.as_secs())));
-    let answered = result.is_ok();
+    // Turns without a card stay open, so the next card covers them too.
+    let answered = matches!(&result, Ok(made) if made.card.is_some());
     match result {
-        Ok(made) => {
-            let blocked = made.card.blocked.join("; ");
+        Ok(MadeCard { card: None, .. }) => {
+            info!(
+                seq = question.seq,
+                "no reply card: the AI had nothing to say"
+            );
+            event.status = "empty";
+        }
+        Ok(MadeCard {
+            card: Some(card),
+            warning,
+            provider,
+            model,
+        }) => {
+            let blocked = card.blocked.join("; ");
             info!(
                 seq = question.seq,
                 ms = asked.elapsed().as_millis() as u64,
                 blocked = %blocked,
                 "reply card ready"
             );
-            event.card = Some(made.card);
-            event.warning = made.warning;
-            event.provider = Some(made.provider);
-            event.model = Some(made.model);
+            event.card = Some(card);
+            event.warning = warning;
+            event.provider = Some(provider);
+            event.model = Some(model);
             event.latency_ms = Some(asked.elapsed().as_millis() as u64);
         }
         Err(err) => {
@@ -383,7 +396,8 @@ async fn answer(app: AppHandle, question: Question) {
 
 #[derive(Debug)]
 pub struct MadeCard {
-    pub card: ReplyCard,
+    /// `None` when the AI had nothing to say.
+    pub card: Option<ReplyCard>,
     pub warning: Option<String>,
     pub provider: String,
     pub model: String,
@@ -618,11 +632,11 @@ mod tests {
         let made = make_card(&reqwest::Client::new(), &settings, &question)
             .await
             .expect("a card");
-        println!("{:?} in {:?}", made.card, started.elapsed());
-        assert_eq!(made.card.bullets.len(), 3);
+        let card = made.card.expect("bullets");
+        println!("{:?} in {:?}", card, started.elapsed());
+        assert_eq!(card.bullets.len(), 3);
         assert!(
-            made.card
-                .sources
+            card.sources
                 .contains(&"shared/pricing.yaml#pro".to_string())
         );
     }
