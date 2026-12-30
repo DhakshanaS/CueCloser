@@ -153,8 +153,18 @@ Both need recordings that people agreed to. That is the next step, before any ne
 
 ## Quick start
 
-There is no ready-made download yet, so you build it once. You need
-[Rust](https://rustup.rs) 1.92+, [Node.js](https://nodejs.org) 22+, and
+**[Download CueCloser for Windows](https://github.com/DhakshanaS/CueCloser/releases/latest)** (about
+7 MB), and run the `-setup.exe` file. The installer is not signed, so Windows may show a warning: choose
+**More info -> Run anyway**. It is built on GitHub from the code you see here, and the release lists its
+SHA-256 checksum.
+
+You also need the example folder: [download the code as a ZIP](https://github.com/DhakshanaS/CueCloser/archive/refs/heads/main.zip)
+and unpack it, or clone the repository.
+
+<details>
+<summary>Build it yourself instead</summary>
+
+You need [Rust](https://rustup.rs) 1.92+, [Node.js](https://nodejs.org) 22+, and
 [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with
 "Desktop development with C++".
 
@@ -168,6 +178,8 @@ cd CueCloser; npm ci; npx tauri build
 
 The installer is then in `src-tauri\target\release\bundle\nsis\`. To change the code, use
 `npx tauri dev` instead.
+
+</details>
 
 Then, in the app:
 
