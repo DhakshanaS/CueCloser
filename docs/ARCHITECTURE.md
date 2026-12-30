@@ -114,6 +114,10 @@ On a PC with little memory, add `-j 2` to the cargo commands.
 
 ## Releases
 
+Raise the version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`, then run
+the **Release** workflow on GitHub. It builds the installer on a clean machine and makes a draft release.
+Don't share an installer built on your own PC: the file holds your Windows user name in its paths.
+
 `npx tauri build` writes the installer to `src-tauri/target/release/bundle/nsis/`. To update an
 installed app, run the new installer: settings, keys and client files stay.
 
