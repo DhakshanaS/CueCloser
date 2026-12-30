@@ -1,4 +1,4 @@
-//! Resumable model downloads (moved out of the removed whisper.rs).
+//! Resumable model downloads: a stopped download goes on where it was.
 use futures_util::StreamExt;
 use serde::Serialize;
 use std::fs;

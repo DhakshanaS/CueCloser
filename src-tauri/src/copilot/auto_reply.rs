@@ -964,13 +964,13 @@ mod tests {
     }
 
     /// Prints the cards a knowledge base gives, through the Claude Code sign-in on this PC. Set
-    /// SALESCOPILOT_TEST_KB to its folder and SALESCOPILOT_TEST_CALLS to a text file with one
+    /// CUECLOSER_TEST_KB to its folder and CUECLOSER_TEST_CALLS to a text file with one
     /// call per line, its turns separated by " | ": `Me: How do you hire? | Client: Referrals.`
     #[tokio::test]
     #[ignore = "needs Claude Code installed and signed in"]
     async fn live_cards_from_a_folder() {
-        let folder = std::env::var("SALESCOPILOT_TEST_KB").expect("SALESCOPILOT_TEST_KB");
-        let calls = std::env::var("SALESCOPILOT_TEST_CALLS").expect("SALESCOPILOT_TEST_CALLS");
+        let folder = std::env::var("CUECLOSER_TEST_KB").expect("CUECLOSER_TEST_KB");
+        let calls = std::env::var("CUECLOSER_TEST_CALLS").expect("CUECLOSER_TEST_CALLS");
         let calls = std::fs::read_to_string(calls).expect("calls file");
         let settings = AppSettings {
             sales_kb_dir: folder,

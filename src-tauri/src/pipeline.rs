@@ -1,20 +1,15 @@
-pub mod gemini_live_worker;
-
 use crate::AppState;
 use crate::ai::providers::{ChatMessage, InferenceRequest};
 use crate::ai::router::{StreamDelta, run_with_failover};
-use crate::config::secrets;
-use crate::config::settings::{AppSettings, AudioSourceMode, SttEngineMode};
+use crate::config::settings::{AppSettings, AudioSourceMode};
 use crate::copilot::auto_reply;
 use crate::copilot::clients::CallRecord;
 use crate::platform::traits::{
     AudioCapture, AudioChunk, AudioSourceKind, CaptureRect, CapturedFrame, OcrEngine, ScreenGrabber,
 };
-use crate::stt::asr::models::{TINYASR_VAD, file_path, is_installed, model_for_engine};
+use crate::stt::asr::models::{TINYASR_EN_RU_UK, is_installed};
 use crate::stt::asr::worker::{Emit, Lanes, WorkerConfig, WorkerOutput, load_engine};
 use crate::stt::asr::{AsrEngine, Speaker, TurnConfig};
-use crate::stt::cloud_stt;
-use crate::stt::vad::{AdaptiveRmsVad, SileroVad, TurnAction, TurnDetector, VadScorer};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -35,10 +30,6 @@ use crate::platform::windows::{
     capture::WindowsScreenGrabber as PlatformScreenGrabber,
     ocr::WindowsOcrEngine as PlatformOcrEngine,
 };
-#[cfg(any(target_os = "windows", target_os = "macos"))]
-use crate::stt::gemini_live::GeminiLiveConfig;
-#[cfg(any(target_os = "windows", target_os = "macos"))]
-use gemini_live_worker::{VoiceUpdate, run_gemini_live_worker};
 
 const MAX_HISTORY_MESSAGES: usize = 30;
 /// System prompt of the chat: typed questions, screen captures and dropped files. Reply cards
@@ -132,9 +123,8 @@ pub struct TurnEndPayload {
     pub timestamp: u64,
 }
 
-/// Loaded streaming engine, kept between listening sessions and reloaded when Settings
-/// switch engines.
-type EngineCache = Arc<Mutex<Option<(SttEngineMode, Arc<dyn AsrEngine>)>>>;
+/// The loaded speech engine, kept between listening sessions.
+type EngineCache = Arc<Mutex<Option<Arc<dyn AsrEngine>>>>;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -146,7 +136,7 @@ pub struct CaptureSummary {
 }
 
 pub struct PipelineRuntime {
-    /// Short requests (cloud STT, key checks) with a 90 s total limit.
+    /// Short requests (model lists, key checks) with a 90 s total limit.
     pub http_client: reqwest::Client,
     /// Streamed AI answers: no total limit, only connect and idle limits.
     pub stream_client: reqwest::Client,
@@ -159,9 +149,8 @@ pub struct PipelineRuntime {
 }
 
 struct ActiveAudioPipeline {
-    /// Shared with the Gemini Live worker, which stops it when the service refuses the session.
     #[cfg(any(target_os = "windows", target_os = "macos"))]
-    capture: Arc<PlatformAudioCapture>,
+    capture: PlatformAudioCapture,
     stop_tx: Option<tokio::sync::oneshot::Sender<()>>,
     task: tauri::async_runtime::JoinHandle<()>,
 }
@@ -260,61 +249,20 @@ impl PipelineRuntime {
     pub fn start_listening(&self, app: AppHandle, settings: AppSettings) -> Result<(), String> {
         self.stop_listening()?;
 
-        // Pre-flight check voice backend readiness so the user gets immediate actionable feedback instead of silent failure.
-        match settings.stt_engine {
-            SttEngineMode::TinyAsr | SttEngineMode::MoonshineStreaming => {
-                if let Some(model) = model_for_engine(settings.stt_engine) {
-                    if model.files.is_empty() {
-                        return Err(format!(
-                            "{} is not built into this version yet. Switch the speech engine to TinyASR in Settings -> Audio & Speech.",
-                            model.label
-                        ));
-                    }
-                    if !is_installed(&self.models_dir, model) {
-                        return Err(format!(
-                            "{} isn't downloaded yet. Open Settings -> Audio & Speech to download it.",
-                            model.label
-                        ));
-                    }
-                }
-            }
-            SttEngineMode::GroqWhisper if secrets::load_api_key("groq").is_none() => {
-                return Err("Groq Whisper needs a Groq API key in Settings -> AI Models (or switch to Offline Voice).".to_string());
-            }
-            SttEngineMode::Deepgram if secrets::load_api_key("deepgram").is_none() => {
-                return Err(
-                    "Deepgram STT needs a Deepgram key in Settings -> Audio & Speech.".to_string(),
-                );
-            }
-            SttEngineMode::AzureRest
-                if secrets::load_api_key("azure_speech").is_none()
-                    || secrets::load_api_key("azure_region")
-                        .as_deref()
-                        .map(str::trim)
-                        .is_none_or(str::is_empty) =>
-            {
-                return Err(
-                    "Azure Speech STT needs both an Azure Speech key and region in Settings -> Audio & Speech."
-                        .to_string(),
-                );
-            }
-            _ => {}
+        // Checked first, so a missing model gives a message that says what to do.
+        if !is_installed(&self.models_dir, &TINYASR_EN_RU_UK) {
+            return Err(format!(
+                "{} isn't downloaded yet. Open Settings -> Audio & Speech to download it.",
+                TINYASR_EN_RU_UK.label
+            ));
         }
-
-        // Gemini Live streams with the same key as the Gemini AI route.
-        let gemini_live_key = match settings.stt_engine {
-            SttEngineMode::GeminiLive => Some(secrets::load_api_key("gemini").ok_or_else(|| {
-                "Gemini Live needs a Gemini API key in Settings -> AI Models (or switch to Offline Voice).".to_string()
-            })?),
-            _ => None,
-        };
 
         #[cfg(any(target_os = "windows", target_os = "macos"))]
         {
             let (tx, mut rx) = mpsc::unbounded_channel::<AudioChunk>();
             let (err_tx, mut err_rx) = mpsc::unbounded_channel::<(AudioSourceKind, String)>();
             let (stop_tx, mut stop_rx) = tokio::sync::oneshot::channel::<()>();
-            let capture = Arc::new(PlatformAudioCapture::with_error_channel(tx, err_tx));
+            let capture = PlatformAudioCapture::with_error_channel(tx, err_tx);
             let (mic_on, loopback_on) = match settings.audio_source_mode {
                 AudioSourceMode::Mic => (true, false),
                 AudioSourceMode::Loopback => (false, true),
@@ -322,261 +270,73 @@ impl PipelineRuntime {
             };
             capture.start(mic_on, loopback_on)?;
 
-            if let Some(api_key) = gemini_live_key {
-                let config = GeminiLiveConfig::from_settings(api_key, &settings);
-                let sources = [
-                    (mic_on, AudioSourceKind::Microphone),
-                    (loopback_on, AudioSourceKind::Loopback),
-                ]
-                .into_iter()
-                .filter_map(|(on, source)| on.then_some(source))
-                .collect();
-                let emit = move |update: VoiceUpdate| match update {
-                    VoiceUpdate::Line(line) => {
-                        emit_line(&app, line);
-                    }
-                    VoiceUpdate::Error(message) => {
-                        let _ = app.emit("hud:audio-error", message);
-                    }
-                    VoiceUpdate::Stopped => {
-                        let _ = app.emit("hud:listening-changed", false);
-                    }
-                };
-                let worker_capture = Arc::clone(&capture);
-                let stop_capture = move || {
-                    tauri::async_runtime::spawn_blocking(move || {
-                        let _ = worker_capture.stop();
-                    });
-                };
-                let task = tauri::async_runtime::spawn(run_gemini_live_worker(
-                    config,
-                    sources,
-                    rx,
-                    err_rx,
-                    stop_rx,
-                    emit,
-                    stop_capture,
-                ));
-                let mut guard = self.audio_worker.lock().map_err(|_| {
-                    let _ = capture.stop();
-                    "audio worker lock poisoned".to_string()
-                })?;
-                *guard = Some(ActiveAudioPipeline {
-                    capture,
-                    stop_tx: Some(stop_tx),
-                    task,
-                });
-                return Ok(());
-            }
-
             let mut active_channels = usize::from(mic_on) + usize::from(loopback_on);
 
-            if matches!(
-                settings.stt_engine,
-                SttEngineMode::TinyAsr | SttEngineMode::MoonshineStreaming
-            ) {
-                let speakers: Vec<Speaker> =
-                    [(loopback_on, Speaker::Client), (mic_on, Speaker::Me)]
-                        .into_iter()
-                        .filter_map(|(on, speaker)| on.then_some(speaker))
-                        .collect();
-                let cache = Arc::clone(&self.asr_engine);
-                let models_dir = self.models_dir.clone();
-                let record = app
-                    .try_state::<AppState>()
-                    .and_then(|state| state.call_notes.current());
-                let task = tauri::async_runtime::spawn(async move {
-                    let mode = settings.stt_engine;
-                    let loaded = tokio::task::spawn_blocking(move || {
-                        cached_engine(&cache, mode, &models_dir)
-                    })
-                    .await
-                    .map_err(|e| format!("speech engine load task failed: {e}"))
-                    .and_then(|r| r);
-                    let engine = match loaded {
-                        Ok(engine) => engine,
-                        Err(err) => {
-                            let _ = app.emit("hud:audio-error", &err);
-                            let _ = app.emit("hud:listening-changed", false);
-                            return;
-                        }
-                    };
-                    let config = WorkerConfig {
-                        lang: settings.asr_language.clone(),
-                        turn: TurnConfig::from_pause_ms(settings.vad_silence_ms),
-                        bias_terms: settings.asr_bias_terms.clone(),
-                    };
-                    let emit_app = app.clone();
-                    let live_captions = settings.live_captions;
-                    let emit: Emit = Arc::new(move |out| {
-                        emit_worker_output(&emit_app, out, live_captions, record.as_deref());
-                    });
-                    let lanes = Lanes::start(engine, &speakers, config, emit);
-
-                    loop {
-                        tokio::select! {
-                            maybe_chunk = rx.recv() => {
-                                let Some(chunk) = maybe_chunk else { break; };
-                                lanes.push(Speaker::from_source(chunk.source), chunk.samples);
-                            }
-                            maybe_err = err_rx.recv() => {
-                                if let Some((src, err)) = maybe_err {
-                                    active_channels = active_channels.saturating_sub(1);
-                                    let _ = app.emit("hud:audio-error", format!("{}: {err}", source_error_label(src)));
-                                    if active_channels == 0 {
-                                        if let Some(state) = app.try_state::<AppState>() {
-                                            state.call_notes.finish(&app);
-                                        }
-                                        let _ = app.emit("hud:listening-changed", false);
-                                        break;
-                                    }
-                                }
-                            }
-                            _ = &mut stop_rx => {
-                                while let Ok(chunk) = rx.try_recv() {
-                                    lanes.push(Speaker::from_source(chunk.source), chunk.samples);
-                                }
-                                break;
-                            }
-                        }
-                    }
-                    // Lanes flush open turns as final turns, then their threads end.
-                    let _ = tokio::task::spawn_blocking(move || lanes.stop()).await;
-                });
-                if let Ok(mut guard) = self.audio_worker.lock() {
-                    *guard = Some(ActiveAudioPipeline {
-                        capture,
-                        stop_tx: Some(stop_tx),
-                        task,
-                    });
-                }
-                return Ok(());
-            }
-
-            // Cloud speech engines: VAD cuts each turn, then the whole turn is uploaded.
-            let http = self.http_client.clone();
-            let silero_path = file_path(&self.models_dir, &TINYASR_VAD);
+            let speakers: Vec<Speaker> = [(loopback_on, Speaker::Client), (mic_on, Speaker::Me)]
+                .into_iter()
+                .filter_map(|(on, speaker)| on.then_some(speaker))
+                .collect();
+            let cache = Arc::clone(&self.asr_engine);
+            let models_dir = self.models_dir.clone();
+            let record = app
+                .try_state::<AppState>()
+                .and_then(|state| state.call_notes.current());
             let task = tauri::async_runtime::spawn(async move {
-                let load_scorer = || -> Box<dyn VadScorer> {
-                    match SileroVad::try_load(&silero_path) {
-                        Ok(vad) => Box::new(vad),
-                        Err(_) => Box::new(AdaptiveRmsVad::default()),
+                let loaded =
+                    tokio::task::spawn_blocking(move || cached_engine(&cache, &models_dir))
+                        .await
+                        .map_err(|e| format!("speech engine load task failed: {e}"))
+                        .and_then(|r| r);
+                let engine = match loaded {
+                    Ok(engine) => engine,
+                    Err(err) => {
+                        let _ = app.emit("hud:audio-error", &err);
+                        let _ = app.emit("hud:listening-changed", false);
+                        return;
                     }
                 };
-                // Keep independent VAD and TurnDetector state per channel so Dual mode never mixes sources.
-                let mut mic = VoiceChannel::new(load_scorer(), settings.vad_silence_ms);
-                let mut loopback = VoiceChannel::new(load_scorer(), settings.vad_silence_ms);
-                let mut last_err_emit = std::time::Instant::now()
-                    .checked_sub(std::time::Duration::from_secs(10))
-                    .unwrap_or_else(std::time::Instant::now);
-                let mut drained_turns: Vec<(AudioSourceKind, Vec<f32>)> = Vec::new();
+                let config = WorkerConfig {
+                    lang: settings.asr_language.clone(),
+                    turn: TurnConfig::from_pause_ms(settings.vad_silence_ms),
+                    bias_terms: settings.asr_bias_terms.clone(),
+                };
+                let emit_app = app.clone();
+                let live_captions = settings.live_captions;
+                let emit: Emit = Arc::new(move |out| {
+                    emit_worker_output(&emit_app, out, live_captions, record.as_deref());
+                });
+                let lanes = Lanes::start(engine, &speakers, config, emit);
 
                 loop {
                     tokio::select! {
                         maybe_chunk = rx.recv() => {
                             let Some(chunk) = maybe_chunk else { break; };
-                            let channel = match chunk.source {
-                                AudioSourceKind::Microphone => &mut mic,
-                                AudioSourceKind::Loopback => &mut loopback,
-                            };
-                            for action in channel.push(chunk.source, &chunk.samples) {
-                                match action {
-                                    TurnAction::None => {}
-                                    TurnAction::EmitPartial { source, samples } => {
-                                        // A caption re-reads the whole utterance and blocks this loop.
-                                        // Skip it while older audio waits, so captions never make
-                                        // the worker fall further behind; final turns always run.
-                                        // With live captions off there are none at all.
-                                        if !settings.live_captions
-                                            || caption_backlog_too_long(rx.len(), chunk.samples.len())
-                                        {
-                                            continue;
-                                        }
-                                        let turn_seq = NEXT_TRANSCRIPT_TURN.load(Ordering::Acquire);
-                                        match transcribe_turn(&http, &settings, samples).await {
-                                            Ok(text) if !text.is_empty() => {
-                                                emit_line(&app, TranscriptEventPayload {
-                                                        id: format!("live-{turn_seq}"),
-                                                        speaker: speaker_label(source),
-                                                        text,
-                                                        is_final: false,
-                                                        timestamp: now_ms(),
-                                                    });
-                                            }
-                                            Err(err) => {
-                                                warn!(error = %err, "partial transcription warning");
-                                            }
-                                            _ => {}
-                                        }
-                                    }
-                                    TurnAction::FinalizeTurn { source, samples } => {
-                                        let turn_seq = NEXT_TRANSCRIPT_TURN.fetch_add(1, Ordering::AcqRel) + 1;
-                                        match transcribe_turn(&http, &settings, samples).await {
-                                            Ok(text) if !text.is_empty() => {
-                                                emit_line(&app, TranscriptEventPayload {
-                                                        id: format!("turn-{turn_seq}"),
-                                                        speaker: speaker_label(source),
-                                                        text,
-                                                        is_final: true,
-                                                        timestamp: now_ms(),
-                                                    });
-                                            }
-                                            Err(err) => {
-                                                warn!(error = %err, "final transcription failed");
-                                                if last_err_emit.elapsed().as_secs() >= 5 {
-                                                    last_err_emit = std::time::Instant::now();
-                                                    let _ = app.emit("hud:audio-error", &err);
-                                                }
-                                            }
-                                            _ => {}
-                                        }
-                                    }
-                                }
-                            }
+                            lanes.push(Speaker::from_source(chunk.source), chunk.samples);
                         }
                         maybe_err = err_rx.recv() => {
                             if let Some((src, err)) = maybe_err {
                                 active_channels = active_channels.saturating_sub(1);
                                 let _ = app.emit("hud:audio-error", format!("{}: {err}", source_error_label(src)));
                                 if active_channels == 0 {
+                                    if let Some(state) = app.try_state::<AppState>() {
+                                        state.call_notes.finish(&app);
+                                    }
                                     let _ = app.emit("hud:listening-changed", false);
                                     break;
                                 }
                             }
                         }
                         _ = &mut stop_rx => {
-                            // Feed the audio still queued without blocking, and keep every turn
-                            // that ends inside it.
-                            let queued = std::iter::from_fn(|| rx.try_recv().ok());
-                            drained_turns = drain_queued_audio(queued, &mut mic, &mut loopback);
+                            while let Ok(chunk) = rx.try_recv() {
+                                lanes.push(Speaker::from_source(chunk.source), chunk.samples);
+                            }
                             break;
                         }
                     }
                 }
-
-                // Flush trailing buffered speech immediately on both channels when stopping.
-                drained_turns.extend(flush_open_turns(&mut mic, &mut loopback));
-                for (source, samples) in drained_turns {
-                    let turn_seq = NEXT_TRANSCRIPT_TURN.fetch_add(1, Ordering::AcqRel) + 1;
-                    match transcribe_turn(&http, &settings, samples).await {
-                        Ok(text) if !text.is_empty() => {
-                            emit_line(
-                                &app,
-                                TranscriptEventPayload {
-                                    id: format!("turn-{turn_seq}"),
-                                    speaker: speaker_label(source),
-                                    text,
-                                    is_final: true,
-                                    timestamp: now_ms(),
-                                },
-                            );
-                        }
-                        Err(err) => warn!(error = %err, "drain transcription warning"),
-                        _ => {}
-                    }
-                }
+                // Lanes flush open turns as final turns, then their threads end.
+                let _ = tokio::task::spawn_blocking(move || lanes.stop()).await;
             });
-
             if let Ok(mut guard) = self.audio_worker.lock() {
                 *guard = Some(ActiveAudioPipeline {
                     capture,
@@ -589,7 +349,7 @@ impl PipelineRuntime {
 
         #[cfg(not(any(target_os = "windows", target_os = "macos")))]
         {
-            let _ = (app, settings, gemini_live_key);
+            let _ = (app, settings);
             Err("Audio capture implemented on Windows and macOS".to_string())
         }
     }
@@ -619,8 +379,7 @@ impl PipelineRuntime {
         Ok(())
     }
 
-    /// Panic stop: ends capture at once and drops queued audio without transcribing it, so no
-    /// speech goes to a cloud STT after a panic.
+    /// Panic stop: ends capture at once and drops queued audio without transcribing it.
     pub fn abort_listening(&self) -> Result<(), String> {
         let taken = self
             .audio_worker
@@ -884,40 +643,17 @@ fn analyze_captured_frame(
     }
 }
 
-/// Returns the cached engine for `mode`, loading it (and dropping any other) when needed.
-fn cached_engine(
-    cache: &EngineCache,
-    mode: SttEngineMode,
-    models_dir: &Path,
-) -> Result<Arc<dyn AsrEngine>, String> {
+/// Returns the loaded speech engine, loading it on the first call.
+fn cached_engine(cache: &EngineCache, models_dir: &Path) -> Result<Arc<dyn AsrEngine>, String> {
     let mut guard = cache
         .lock()
         .map_err(|_| "speech engine cache poisoned".to_string())?;
-    if let Some((loaded_mode, engine)) = guard.as_ref()
-        && *loaded_mode == mode
-    {
+    if let Some(engine) = guard.as_ref() {
         return Ok(Arc::clone(engine));
     }
-    // Free the old model before loading the new one.
-    *guard = None;
-    let engine = load_engine(mode, models_dir)?;
-    *guard = Some((mode, Arc::clone(&engine)));
+    let engine = load_engine(models_dir)?;
+    *guard = Some(Arc::clone(&engine));
     Ok(engine)
-}
-
-/// Shows a line of an engine that has no turn ends, and keeps it for "Answer it".
-fn emit_line(app: &AppHandle, line: TranscriptEventPayload) {
-    let speaker = if line.speaker == speaker_id(Speaker::Client) {
-        Speaker::Client
-    } else {
-        Speaker::Me
-    };
-    let _ = app.emit("hud:transcript-line", &line);
-    if line.is_final {
-        auto_reply::heard(app, speaker, &line.text);
-    } else {
-        auto_reply::caption(app, speaker, &line.text);
-    }
 }
 
 /// Forwards what the streaming worker reports to the HUD.
@@ -990,152 +726,7 @@ fn source_error_label(source: AudioSourceKind) -> &'static str {
     }
 }
 
-async fn transcribe_turn(
-    http: &reqwest::Client,
-    settings: &AppSettings,
-    samples: Vec<f32>,
-) -> Result<String, String> {
-    match settings.stt_engine {
-        SttEngineMode::TinyAsr | SttEngineMode::MoonshineStreaming => Err(
-            "streaming engines run in their own worker and do not transcribe single turns"
-                .to_string(),
-        ),
-        SttEngineMode::GroqWhisper => {
-            let key = secrets::load_api_key("groq")
-                .ok_or_else(|| "Missing Groq API key in OS credential storage".to_string())?;
-            cloud_stt::transcribe_cloud(
-                http,
-                SttEngineMode::GroqWhisper,
-                &key,
-                None,
-                &settings.asr_language,
-                &samples,
-            )
-            .await
-        }
-        SttEngineMode::Deepgram => {
-            let key = secrets::load_api_key("deepgram")
-                .ok_or_else(|| "Missing Deepgram API key in OS credential storage".to_string())?;
-            cloud_stt::transcribe_cloud(
-                http,
-                SttEngineMode::Deepgram,
-                &key,
-                None,
-                &settings.asr_language,
-                &samples,
-            )
-            .await
-        }
-        SttEngineMode::AzureRest => {
-            let key = secrets::load_api_key("azure_speech")
-                .ok_or_else(|| "Missing Azure Speech key in OS credential storage".to_string())?;
-            let region = secrets::load_api_key("azure_region");
-            cloud_stt::transcribe_cloud(
-                http,
-                SttEngineMode::AzureRest,
-                &key,
-                region.as_deref(),
-                &settings.asr_language,
-                &samples,
-            )
-            .await
-        }
-        SttEngineMode::GeminiLive => Err(
-            "Gemini Live streams audio in its own worker and does not transcribe single turns"
-                .to_string(),
-        ),
-    }
-}
-
-/// VAD frame size in samples (32 ms at 16 kHz).
-const VAD_FRAME_SAMPLES: usize = 512;
-/// When more queued audio than this (300 ms) waits, live captions are skipped until the voice
-/// worker catches up. Final turns are never skipped.
-const MAX_CAPTION_BACKLOG_SAMPLES: usize = 16_000 * 3 / 10;
-
-/// True when the audio still queued is too long to spend time on a live caption now.
-#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-fn caption_backlog_too_long(queued_chunks: usize, chunk_samples: usize) -> bool {
-    queued_chunks.saturating_mul(chunk_samples.max(1)) > MAX_CAPTION_BACKLOG_SAMPLES
-}
-
-/// One audio source in the voice worker: its unread samples, its VAD and its turn detector.
-#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-struct VoiceChannel {
-    buf: Vec<f32>,
-    scorer: Box<dyn VadScorer>,
-    detector: TurnDetector,
-}
-
-#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-impl VoiceChannel {
-    fn new(scorer: Box<dyn VadScorer>, vad_silence_ms: u32) -> Self {
-        Self {
-            buf: Vec::with_capacity(1024),
-            scorer,
-            detector: TurnDetector::new(16_000, vad_silence_ms),
-        }
-    }
-
-    /// Feeds samples through the VAD in full frames and returns the turn actions they cause.
-    fn push(&mut self, source: AudioSourceKind, samples: &[f32]) -> Vec<TurnAction> {
-        self.buf.extend_from_slice(samples);
-        let mut actions = Vec::new();
-        while self.buf.len() >= VAD_FRAME_SAMPLES {
-            let frame: Vec<f32> = self.buf.drain(..VAD_FRAME_SAMPLES).collect();
-            let prob = self.scorer.speech_probability(&frame);
-            match self.detector.push_frame(source, &frame, prob) {
-                TurnAction::None => {}
-                action => actions.push(action),
-            }
-        }
-        actions
-    }
-}
-
-/// Stop drain: feeds the audio still queued and returns every turn that ends inside it. The
-/// old drain dropped these turns, and the detector reset then hid them from `drain()` too.
-#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-fn drain_queued_audio(
-    queued: impl IntoIterator<Item = AudioChunk>,
-    mic: &mut VoiceChannel,
-    loopback: &mut VoiceChannel,
-) -> Vec<(AudioSourceKind, Vec<f32>)> {
-    let mut turns = Vec::new();
-    for chunk in queued {
-        let channel = match chunk.source {
-            AudioSourceKind::Microphone => &mut *mic,
-            AudioSourceKind::Loopback => &mut *loopback,
-        };
-        for action in channel.push(chunk.source, &chunk.samples) {
-            if let TurnAction::FinalizeTurn { source, samples } = action {
-                turns.push((source, samples));
-            }
-        }
-    }
-    turns
-}
-
-/// Ends the utterances that are still open on both channels.
-#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-fn flush_open_turns(
-    mic: &mut VoiceChannel,
-    loopback: &mut VoiceChannel,
-) -> Vec<(AudioSourceKind, Vec<f32>)> {
-    [mic, loopback]
-        .into_iter()
-        .filter_map(|channel| match channel.detector.drain() {
-            TurnAction::FinalizeTurn { source, samples } => Some((source, samples)),
-            _ => None,
-        })
-        .collect()
-}
-
 /// The speaker id sent to the HUD: "client" (speaker loopback) or "me" (microphone).
-fn speaker_label(source: AudioSourceKind) -> &'static str {
-    speaker_id(Speaker::from_source(source))
-}
-
 fn speaker_id(speaker: Speaker) -> &'static str {
     match speaker {
         Speaker::Client => "client",
@@ -1154,81 +745,9 @@ fn now_ms() -> u64 {
 mod tests {
     use super::*;
 
-    /// Marks a frame as speech when it is loud, so tests can draw speech and silence.
-    struct LoudIsSpeech;
-
-    impl VadScorer for LoudIsSpeech {
-        fn speech_probability(&mut self, frame_16khz: &[f32]) -> f32 {
-            let peak = frame_16khz.iter().fold(0.0f32, |m, s| m.max(s.abs()));
-            if peak > 0.1 { 0.95 } else { 0.02 }
-        }
-        fn reset(&mut self) {}
-    }
-
-    fn channel() -> VoiceChannel {
-        VoiceChannel::new(Box::new(LoudIsSpeech), 1800)
-    }
-
-    fn chunk(source: AudioSourceKind, ms: usize, amplitude: f32) -> AudioChunk {
-        AudioChunk {
-            source,
-            sample_rate: 16_000,
-            samples: vec![amplitude; 16 * ms],
-        }
-    }
-
-    #[test]
-    fn stop_drain_keeps_a_turn_that_ends_inside_the_queued_audio() {
-        let (mut mic, mut loopback) = (channel(), channel());
-        // The worker fell behind: one second of speech and the full pause wait time are still
-        // queued when the user stops listening.
-        let queued = [
-            chunk(AudioSourceKind::Microphone, 1000, 0.3),
-            chunk(AudioSourceKind::Microphone, 2000, 0.0),
-        ];
-        let mut turns = drain_queued_audio(queued, &mut mic, &mut loopback);
-        turns.extend(flush_open_turns(&mut mic, &mut loopback));
-        assert_eq!(turns.len(), 1, "the finished turn must not be dropped");
-        assert_eq!(turns[0].0, AudioSourceKind::Microphone);
-        assert!(turns[0].1.len() >= 16_000);
-    }
-
-    #[test]
-    fn stop_drain_flushes_open_turns_on_both_sources() {
-        let (mut mic, mut loopback) = (channel(), channel());
-        let queued = [
-            chunk(AudioSourceKind::Loopback, 800, 0.3),
-            chunk(AudioSourceKind::Microphone, 600, 0.3),
-        ];
-        assert!(drain_queued_audio(queued, &mut mic, &mut loopback).is_empty());
-        let open = flush_open_turns(&mut mic, &mut loopback);
-        let sources: Vec<AudioSourceKind> = open.iter().map(|(s, _)| *s).collect();
-        assert_eq!(
-            sources,
-            [AudioSourceKind::Microphone, AudioSourceKind::Loopback]
-        );
-    }
-
-    #[test]
-    fn captions_wait_while_older_audio_is_queued() {
-        // About 10 ms chunks at 16 kHz.
-        assert!(!caption_backlog_too_long(0, 160));
-        assert!(!caption_backlog_too_long(30, 160));
-        assert!(caption_backlog_too_long(31, 160));
-        assert!(caption_backlog_too_long(3, 3200));
-        // The speech that starts a caption still reaches the turn detector.
-        let mut mic = channel();
-        let actions = mic.push(AudioSourceKind::Microphone, &vec![0.3; 16 * 1000]);
-        assert!(
-            actions
-                .iter()
-                .any(|a| matches!(a, TurnAction::EmitPartial { .. }))
-        );
-    }
-
     #[test]
     fn history_updates_keep_the_auto_watch_baseline() {
-        let runtime = PipelineRuntime::new(std::env::temp_dir().join("opencluely-test-models"));
+        let runtime = PipelineRuntime::new(std::env::temp_dir().join("cuecloser-test-models"));
         let seen = Some([7u8; 32]);
         *runtime.last_watch_hash.lock().unwrap() = seen;
 
@@ -1267,7 +786,7 @@ mod tests {
     #[test]
     fn read_dropped_text_file_reads_valid_utf8_and_rejects_images() {
         let dir = std::env::temp_dir();
-        let file = dir.join("opencluely_drag_drop_test.txt");
+        let file = dir.join("cuecloser_drag_drop_test.txt");
         std::fs::write(&file, "Acme Inc, 40 seats").expect("write test fixture");
         let loaded = read_dropped_text_file(&file).expect("read dropped text");
         assert_eq!(loaded, "Acme Inc, 40 seats");

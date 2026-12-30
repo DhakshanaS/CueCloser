@@ -1,15 +1,8 @@
-## What does this PR do?
+## What does this change, and why?
 
-<!-- Quick 1–2 sentence summary of the bug fixed or feature added -->
+## How did you test it?
 
-## Related Issue
-
-<!-- Link any issue (e.g. Fixes #123), or write N/A -->
-
-## Checklist
-
-- [ ] Focused on **one** bug or feature (no unrelated refactors or shortcut remaps)
-- [ ] Preserves screen-share invisibility (`WDA_EXCLUDEFROMCAPTURE`), non-focus mode, and local-first zero-telemetry behavior
-- [ ] Ran `npm run check`, `npm test`, and `npm run build` cleanly
-- [ ] Ran `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test --locked` cleanly
-- [ ] Added or updated tests covering the change
+- [ ] One fix or feature only
+- [ ] A test covers the change
+- [ ] The checks in CONTRIBUTING.md pass
+- [ ] No real client data, prices or recordings in the diff

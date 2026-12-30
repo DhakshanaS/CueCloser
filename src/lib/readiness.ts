@@ -25,86 +25,16 @@ const READY_STATUS: FeatureReadiness = {
   needsSettings: false,
 };
 
-/** Checks whether the active speech-to-text engine has its local model or API key ready. */
-export function checkVoiceReadiness(
-  settings: AppSettings,
-  apiKeysConfigured: Record<string, boolean>,
-  asrModels: AsrModelSpec[]
-): FeatureReadiness {
-  switch (settings.sttEngine) {
-    case 'tinyasr':
-    case 'moonshine_streaming': {
-      if (asrModels.length > 0) {
-        const spec = asrModels.find((m) => m.engine === settings.sttEngine);
-        if (spec && !spec.available) {
-          return {
-            ready: false,
-            shortReason: `${spec.label} not built in yet`,
-            message: `${spec.label} is not built into this version yet. Switch the speech engine to TinyASR in Settings -> Audio & Speech.`,
-            needsSettings: true,
-          };
-        }
-        if (!spec?.installed) {
-          return {
-            ready: false,
-            shortReason: 'Speech model not downloaded',
-            message: `Speech model (${spec?.label ?? settings.sttEngine}) not downloaded. Open Settings -> Audio & Speech to download it.`,
-            needsSettings: true,
-          };
-        }
-      }
-      return READY_STATUS;
-    }
-    case 'groq_whisper':
-      if (!apiKeysConfigured.groq) {
-        return {
-          ready: false,
-          shortReason: 'Groq API key not set',
-          message: 'Groq API key not set for Voice. Add it in Settings -> AI Models or switch to Offline Voice.',
-          needsSettings: true,
-        };
-      }
-      return READY_STATUS;
-    case 'deepgram':
-      if (!apiKeysConfigured.deepgram) {
-        return {
-          ready: false,
-          shortReason: 'Deepgram API key not set',
-          message: 'Deepgram API key not set. Add it in Settings -> Audio & Speech.',
-          needsSettings: true,
-        };
-      }
-      return READY_STATUS;
-    case 'azure_rest':
-      if (!apiKeysConfigured.azure_speech) {
-        return {
-          ready: false,
-          shortReason: 'Azure Speech key not set',
-          message: 'Azure Speech key not set. Add it in Settings -> Audio & Speech.',
-          needsSettings: true,
-        };
-      }
-      if (!apiKeysConfigured.azure_region) {
-        return {
-          ready: false,
-          shortReason: 'Azure Region not set',
-          message: 'Azure Speech region not set (e.g. eastus). Add it in Settings -> Audio & Speech.',
-          needsSettings: true,
-        };
-      }
-      return READY_STATUS;
-    case 'gemini_live':
-      if (!apiKeysConfigured.gemini) {
-        return {
-          ready: false,
-          shortReason: 'Gemini API key not set',
-          message:
-            'Gemini Live uses your Gemini API key. Add it in Settings -> AI Models or switch to Offline Voice.',
-          needsSettings: true,
-        };
-      }
-      return READY_STATUS;
-  }
+/** Checks whether the speech model is downloaded. An empty list means it is not loaded yet. */
+export function checkVoiceReadiness(asrModels: AsrModelSpec[]): FeatureReadiness {
+  const missing = asrModels.find((m) => !m.installed);
+  if (!missing) return READY_STATUS;
+  return {
+    ready: false,
+    shortReason: 'Speech model not downloaded',
+    message: `Speech model (${missing.label}) not downloaded. Open Settings -> Audio & Speech to download it.`,
+    needsSettings: true,
+  };
 }
 
 const AI_KEY_PROVIDERS: LlmProviderId[] = [

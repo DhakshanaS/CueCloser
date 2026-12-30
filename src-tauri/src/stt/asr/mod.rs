@@ -1,15 +1,14 @@
-//! Streaming speech recognition for Sales Copilot.
+//! Streaming speech recognition for CueCloser.
 //!
 //! Each audio source (Client = speaker loopback, Me = microphone) gets one long-lived
 //! [`StreamingAsr`] session. Sessions are fed every captured frame and report partial text,
 //! committed text and end-of-turn signals; [`TurnTracker`] turns those into live captions and
 //! "the speaker has finished" events, which fire reply cards without any hotkey.
 //!
-//! Engines are switched at runtime from Settings (`SttEngineMode`): the pipeline drops its
-//! sessions, loads the newly chosen engine and starts again.
+//! TinyASR is the only engine. It sits behind the [`AsrEngine`] trait, so the turn logic and
+//! the worker can be tested without a model.
 
 pub mod models;
-pub mod moonshine_engine;
 pub mod tinyasr_engine;
 pub mod worker;
 

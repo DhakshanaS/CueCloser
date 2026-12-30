@@ -1,7 +1,8 @@
 # Glossary
 
-One term per line: `Term: plain meaning`. Product names, SKUs, competitor names and client
-company names here are also sent to speech recognition so it hears them correctly.
+One term per line: `Term: plain meaning`. Add product names, SKUs, competitor names and client
+company names: speech recognition often gets names wrong, and this list helps the AI see which one
+was meant.
 
 - [fill in: ProductName]: [what it is]
 - [fill in: CompetitorName]: [how we differ in one line]

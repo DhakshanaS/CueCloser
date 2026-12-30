@@ -1,7 +1,6 @@
-//! Model files for the streaming engines: where they live, whether they are installed, and how
-//! to download them (resumable, then un-gzipped in place).
+//! The speech model's files: where they live, whether they are installed, and how to download
+//! them (resumable, then un-gzipped in place).
 
-use crate::config::settings::SttEngineMode;
 use crate::stt::download::{DownloadControl, ModelDownloadProgress, download_file_resumable};
 use serde::Serialize;
 use std::fs;
@@ -11,7 +10,7 @@ use std::path::{Path, PathBuf};
 /// Hugging Face revision of TelegramMessenger/TinyASR the URLs are pinned to (keep in step
 /// with `tinyasr_url!`; a test checks they match).
 #[cfg_attr(not(test), allow(dead_code))]
-const TINYASR_HF_REV: &str = "fd84d0d9d53869464859e521b7e783ddae89f056";
+const TINYASR_HF_REV: &str = "0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239";
 
 /// One file a model needs.
 #[derive(Debug, Clone, Copy)]
@@ -23,11 +22,10 @@ pub struct ModelFile {
     pub approx_mb: u32,
 }
 
-/// A downloadable model for one engine.
+/// A downloadable speech model.
 #[derive(Debug, Clone, Copy)]
 pub struct AsrModel {
     pub id: &'static str,
-    pub engine: SttEngineMode,
     pub label: &'static str,
     pub languages: &'static str,
     pub files: &'static [ModelFile],
@@ -37,7 +35,7 @@ macro_rules! tinyasr_url {
     ($file:literal) => {
         concat!(
             "https://huggingface.co/TelegramMessenger/TinyASR/resolve/",
-            "fd84d0d9d53869464859e521b7e783ddae89f056",
+            "0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239",
             "/models/",
             $file
         )
@@ -53,7 +51,6 @@ pub const TINYASR_VAD: ModelFile = ModelFile {
 
 pub const TINYASR_EN_RU_UK: AsrModel = AsrModel {
     id: "tinyasr:en-ru-uk",
-    engine: SttEngineMode::TinyAsr,
     label: "TinyASR en-ru-uk (INT4)",
     languages: "en, ru, uk",
     files: &[
@@ -67,34 +64,17 @@ pub const TINYASR_EN_RU_UK: AsrModel = AsrModel {
     ],
 };
 
-/// Moonshine Streaming tiny. Its runtime (C library + ONNX Runtime) and `.ort` files arrive in
-/// Phase 2; until then this entry has no files and the engine reports that it is not built in.
-pub const MOONSHINE_STREAMING_TINY: AsrModel = AsrModel {
-    id: "moonshine:streaming-tiny",
-    engine: SttEngineMode::MoonshineStreaming,
-    label: "Moonshine Streaming tiny (English)",
-    languages: "en",
-    files: &[],
-};
-
-pub const CATALOG: &[AsrModel] = &[TINYASR_EN_RU_UK, MOONSHINE_STREAMING_TINY];
+pub const CATALOG: &[AsrModel] = &[TINYASR_EN_RU_UK];
 
 /// What Settings shows for a model.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AsrModelSpec {
     pub id: &'static str,
-    pub engine: SttEngineMode,
     pub label: &'static str,
     pub languages: &'static str,
     pub approx_mb: u32,
     pub installed: bool,
-    /// False while the engine itself is not built into this version.
-    pub available: bool,
-}
-
-pub fn model_for_engine(engine: SttEngineMode) -> Option<&'static AsrModel> {
-    CATALOG.iter().find(|m| m.engine == engine)
 }
 
 pub fn model_by_id(id: &str) -> Option<&'static AsrModel> {
@@ -106,11 +86,10 @@ pub fn file_path(models_dir: &Path, file: &ModelFile) -> PathBuf {
 }
 
 pub fn is_installed(models_dir: &Path, model: &AsrModel) -> bool {
-    !model.files.is_empty()
-        && model
-            .files
-            .iter()
-            .all(|f| file_path(models_dir, f).is_file())
+    model
+        .files
+        .iter()
+        .all(|f| file_path(models_dir, f).is_file())
 }
 
 pub fn list_models(models_dir: &Path) -> Vec<AsrModelSpec> {
@@ -118,12 +97,10 @@ pub fn list_models(models_dir: &Path) -> Vec<AsrModelSpec> {
         .iter()
         .map(|m| AsrModelSpec {
             id: m.id,
-            engine: m.engine,
             label: m.label,
             languages: m.languages,
             approx_mb: m.files.iter().map(|f| f.approx_mb).sum(),
             installed: is_installed(models_dir, m),
-            available: !m.files.is_empty(),
         })
         .collect()
 }
@@ -158,12 +135,6 @@ pub async fn download_model<F>(
 where
     F: FnMut(ModelDownloadProgress),
 {
-    if model.files.is_empty() {
-        return Err(format!(
-            "{} is not built into this version yet.",
-            model.label
-        ));
-    }
     let total_mb: u64 = model.files.iter().map(|f| u64::from(f.approx_mb)).sum();
     let mut done_mb: u64 = 0;
     control.reset_for_start();
@@ -261,19 +232,14 @@ mod tests {
     use std::io::Write;
 
     #[test]
-    fn catalog_has_one_model_per_streaming_engine() {
-        assert_eq!(
-            model_for_engine(SttEngineMode::TinyAsr).unwrap().id,
-            "tinyasr:en-ru-uk"
-        );
-        assert!(model_for_engine(SttEngineMode::MoonshineStreaming).is_some());
+    fn the_model_is_in_the_catalog_and_pinned() {
         assert!(model_by_id("tinyasr:en-ru-uk").is_some());
         assert!(TINYASR_EN_RU_UK.files[0].url.contains(TINYASR_HF_REV));
     }
 
     #[test]
     fn installed_needs_every_file() {
-        let dir = std::env::temp_dir().join("salescopilot-models-test");
+        let dir = std::env::temp_dir().join("cuecloser-models-test");
         let _ = fs::remove_dir_all(&dir);
         assert!(!is_installed(&dir, &TINYASR_EN_RU_UK));
         fs::create_dir_all(dir.join("tinyasr")).unwrap();
@@ -281,16 +247,12 @@ mod tests {
         assert!(!is_installed(&dir, &TINYASR_EN_RU_UK));
         fs::write(dir.join("tinyasr/silero_vad.onnx"), b"x").unwrap();
         assert!(is_installed(&dir, &TINYASR_EN_RU_UK));
-        assert!(
-            !is_installed(&dir, &MOONSHINE_STREAMING_TINY),
-            "no files yet"
-        );
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn gunzip_replaces_the_archive_with_its_contents() {
-        let dir = std::env::temp_dir().join("salescopilot-gunzip-test");
+        let dir = std::env::temp_dir().join("cuecloser-gunzip-test");
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let gz = dir.join("m.tzf.gz");

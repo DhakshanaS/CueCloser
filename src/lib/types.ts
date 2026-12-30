@@ -12,17 +12,6 @@ export type LlmProviderId =
   | 'claude_code'
   | 'custom';
 
-export type SttEngineMode =
-  | 'tinyasr'
-  | 'moonshine_streaming'
-  | 'groq_whisper'
-  | 'deepgram'
-  | 'azure_rest'
-  | 'gemini_live';
-
-/** Engines that run on this PC and stream (Settings -> Audio & Speech dropdown). */
-export const STREAMING_ENGINES: readonly SttEngineMode[] = ['tinyasr', 'moonshine_streaming'];
-
 export interface StealthConfig {
   excludeFromCapture: boolean;
   nonActivating: boolean;
@@ -93,13 +82,6 @@ export interface ChatStorePayload {
   activeSessionId: string;
 }
 
-export interface GitHubRepoStats {
-  stars: number;
-  downloads: number;
-  forks: number;
-  repoUrl: string;
-}
-
 export interface TranscriptLine {
   id: string;
   /** 'client' = speaker loopback, 'me' = microphone. */
@@ -122,13 +104,10 @@ export interface StreamDelta {
 
 export interface AsrModelSpec {
   id: string;
-  engine: SttEngineMode;
   label: string;
   languages: string;
   approxMb: number;
   installed: boolean;
-  /** False while the engine is not built into this version yet. */
-  available: boolean;
 }
 
 /** Sent when a speaker finishes a turn; a client turn end fires a reply card. */
@@ -239,9 +218,6 @@ export interface AppUpdateState {
 
 export interface AppSettings {
   audioSourceMode: AudioSourceMode;
-  sttEngine: SttEngineMode;
-  /** Live API model for the Gemini Live voice engine. */
-  geminiLiveModel: string;
   asrLanguage: string;
   /** Pause after the client's last word before a turn ends (ms). */
   vadSilenceMs: number;

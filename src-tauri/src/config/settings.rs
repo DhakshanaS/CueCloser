@@ -1,5 +1,4 @@
 use crate::platform::traits::StealthConfig;
-use crate::stt::gemini_live::DEFAULT_GEMINI_LIVE_MODEL;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::fs;
@@ -29,21 +28,6 @@ pub enum LlmProviderId {
     Custom,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum SttEngineMode {
-    /// Telegram tinyasr, on-device streaming (default).
-    #[serde(rename = "tinyasr")]
-    TinyAsr,
-    /// Moonshine Streaming tiny, on-device streaming (English).
-    MoonshineStreaming,
-    GroqWhisper,
-    Deepgram,
-    AzureRest,
-    /// Real-time streaming transcription through the Gemini Live API.
-    GeminiLive,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderRoute {
@@ -58,28 +42,19 @@ fn default_true() -> bool {
     true
 }
 
-fn default_gemini_live_model() -> String {
-    DEFAULT_GEMINI_LIVE_MODEL.to_string()
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
     pub audio_source_mode: AudioSourceMode,
-    pub stt_engine: SttEngineMode,
-    /// Live API model for the Gemini Live voice engine.
-    #[serde(default = "default_gemini_live_model")]
-    pub gemini_live_model: String,
-    /// Language code for speech recognition ("en"). Cloud engines also read it.
+    /// Language code for speech recognition ("en").
     #[serde(alias = "whisperLanguage")]
     pub asr_language: String,
-    /// Pause after the client's last word before a reply card fires (ms, min 400 for cloud engines).
+    /// Pause after a speaker's last word before their turn ends (ms).
     pub vad_silence_ms: u32,
-    /// Words the streaming engine should favour: product names, SKUs, client names.
+    /// Words the speech engine should favour: product names, SKUs, client names.
     #[serde(default)]
     pub asr_bias_terms: Vec<String>,
-    /// Transcribe speech while it is spoken, for live captions. Off: each utterance is
-    /// transcribed once, when it ends, which costs the speech engine (and GPU) far less.
+    /// Show the words while they are spoken. Off: a sentence appears when it is finished.
     #[serde(default = "default_true")]
     pub live_captions: bool,
     /// Also show a reply card by itself each time the client finishes a turn. Off: only when you
@@ -105,9 +80,7 @@ pub struct AppSettings {
 impl AppSettings {
     /// True when a running voice listener must restart: it reads these settings once at start.
     pub fn listener_settings_differ(&self, other: &AppSettings) -> bool {
-        self.stt_engine != other.stt_engine
-            || self.asr_bias_terms != other.asr_bias_terms
-            || self.gemini_live_model != other.gemini_live_model
+        self.asr_bias_terms != other.asr_bias_terms
             || self.asr_language != other.asr_language
             || self.audio_source_mode != other.audio_source_mode
             || self.vad_silence_ms != other.vad_silence_ms
@@ -119,8 +92,6 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self {
             audio_source_mode: AudioSourceMode::Dual,
-            stt_engine: SttEngineMode::TinyAsr,
-            gemini_live_model: default_gemini_live_model(),
             asr_language: "en".to_string(),
             vad_silence_ms: 400,
             asr_bias_terms: Vec::new(),
@@ -314,10 +285,8 @@ mod tests {
     #[test]
     fn listener_restarts_only_for_voice_settings() {
         let base = AppSettings::default();
-        let voice_changes: [fn(&mut AppSettings); 7] = [
-            |s| s.stt_engine = SttEngineMode::GroqWhisper,
+        let voice_changes: [fn(&mut AppSettings); 5] = [
             |s| s.asr_bias_terms = vec!["Acme Pro".to_string()],
-            |s| s.gemini_live_model = "gemini-transcribe-live-1".to_string(),
             |s| s.asr_language = "hi".to_string(),
             |s| s.audio_source_mode = AudioSourceMode::Mic,
             |s| s.vad_silence_ms = 900,
@@ -483,7 +452,7 @@ mod tests {
     }
 
     #[test]
-    fn an_opencluely_settings_file_upgrades_to_streaming_asr() {
+    fn an_older_settings_file_keeps_its_language() {
         let raw = saved_settings_json(|json| {
             json["sttEngine"] = "local_whisper".into();
             json["whisperModel"] = "small.q5_0".into();
@@ -496,7 +465,6 @@ mod tests {
             }));
         });
         let loaded = normalize_loaded_settings(parse_saved_settings(&raw));
-        assert_eq!(loaded.stt_engine, SttEngineMode::TinyAsr);
         assert_eq!(loaded.asr_language, "en");
         let providers: Vec<String> = loaded
             .routes
@@ -527,12 +495,12 @@ mod tests {
     #[test]
     fn a_value_this_version_cannot_read_gets_its_default_and_the_rest_stays() {
         let raw = saved_settings_json(|json| {
-            json["sttEngine"] = "an-engine-from-a-newer-version".into();
+            json["audioSourceMode"] = "a-source-from-a-newer-version".into();
             json["windowGapPx"] = "wide".into();
         });
         let loaded = parse_saved_settings(&raw);
         let defaults = AppSettings::default();
-        assert_eq!(loaded.stt_engine, defaults.stt_engine);
+        assert_eq!(loaded.audio_source_mode, defaults.audio_source_mode);
         assert_eq!(loaded.window_gap_px, defaults.window_gap_px);
         assert_saved_values_kept(&loaded);
     }
@@ -594,16 +562,11 @@ mod tests {
     }
 
     #[test]
-    fn gemini_live_loads_and_a_file_without_its_model_gets_the_default_model() {
+    fn a_file_with_a_removed_voice_engine_keeps_the_rest() {
         let raw = saved_settings_json(|json| {
             json["sttEngine"] = "gemini_live".into();
-            json.as_object_mut()
-                .expect("settings object")
-                .remove("geminiLiveModel");
+            json["geminiLiveModel"] = "gemini-3.5-transcribe-live".into();
         });
-        let loaded = parse_saved_settings(&raw);
-        assert_eq!(loaded.stt_engine, SttEngineMode::GeminiLive);
-        assert_eq!(loaded.gemini_live_model, DEFAULT_GEMINI_LIVE_MODEL);
-        assert_saved_values_kept(&loaded);
+        assert_saved_values_kept(&parse_saved_settings(&raw));
     }
 }

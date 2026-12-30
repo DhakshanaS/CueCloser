@@ -22,7 +22,7 @@ export const PROVIDER_PRESETS: readonly ProviderPresetMeta[] = [
     name: 'Groq',
     defaultModel: 'openai/gpt-oss-120b',
     requiresKey: true,
-    hint: 'Sub-300ms token generation & fast Whisper fallback.',
+    hint: 'Very fast replies with open models.',
   },
   {
     id: 'openrouter',
@@ -77,7 +77,7 @@ export interface ShortcutMeta {
 export const GLOBAL_SHORTCUTS: readonly ShortcutMeta[] = [
   { keys: 'Ctrl+Shift+S', action: 'Ask AI about the full screen' },
   { keys: 'Ctrl+Shift+A', action: 'Ask AI about a screen area' },
-  { keys: 'Ctrl+Shift+V', action: 'Hide / show OpenCluely' },
+  { keys: 'Ctrl+Shift+V', action: 'Hide / show CueCloser' },
   { keys: 'Alt+A', action: 'Click through overlay toggle' },
   { keys: 'Alt+R', action: 'Start / stop voice listening' },
   { keys: 'Ctrl+Shift+C', action: 'Open Answer & Chat box' },

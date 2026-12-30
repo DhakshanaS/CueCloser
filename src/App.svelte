@@ -16,7 +16,6 @@
     CallNotesEvent,
     CaptureRect,
     ChatSession,
-    GitHubRepoStats,
     HudWindowLabel,
     LogEntry,
     ModelDownloadProgress,
@@ -84,7 +83,6 @@
   let snipperOpenTick = $state(0);
   let focusFollowupTick = $state(0);
   let panicWipeTick = $state(0);
-  let githubStats = $state<GitHubRepoStats | null>(null);
   /** The newest line of each speaker. Both can speak at once, so they never share one. */
   let liveClient = $state<TranscriptLine | null>(null);
   let liveMe = $state<TranscriptLine | null>(null);
@@ -103,7 +101,7 @@
   let voiceRuntimeError = $state<string | null>(null);
   let lastVoiceConfigSig = '';
 
-  const voiceReadiness = $derived(checkVoiceReadiness(settings, apiKeysConfigured, asrModels));
+  const voiceReadiness = $derived(checkVoiceReadiness(asrModels));
   const aiReadiness = $derived(checkAiReadiness(settings, apiKeysConfigured));
   const voiceBlockedReason = $derived(
     bootLoaded ? (!voiceReadiness.ready ? voiceReadiness.message : voiceRuntimeError) : null
@@ -111,17 +109,10 @@
   const aiBlockedReason = $derived(bootLoaded && !aiReadiness.ready ? aiReadiness.message : null);
 
   $effect(() => {
-    const installed = asrModels.find((m) => m.engine === settings.sttEngine)?.installed ?? false;
+    const installed = asrModels.every((m) => m.installed);
     const sig = [
-      settings.sttEngine,
-      settings.geminiLiveModel,
       settings.audioSourceMode,
       installed,
-      Boolean(apiKeysConfigured.gemini),
-      Boolean(apiKeysConfigured.groq),
-      Boolean(apiKeysConfigured.deepgram),
-      Boolean(apiKeysConfigured.azure_speech),
-      Boolean(apiKeysConfigured.azure_region),
     ].join('|');
     if (sig !== lastVoiceConfigSig) {
       lastVoiceConfigSig = sig;
@@ -499,11 +490,6 @@
         if (surface === 'settings') {
           appLogs = await hud.getAppLogs();
         }
-        if (surface === 'settings' || surface === 'onboarding') {
-          void hud.getGitHubStats().then((stats) => {
-            githubStats = stats;
-          }).catch(() => {});
-        }
         if (surface === 'pill' || surface === 'settings') {
           void hud.getUpdateState().then((st) => {
             updateState = st;
@@ -645,7 +631,6 @@
     onAnswerIt={() => void clientAction(hud.answerNow())}
     onToggleMic={() => void toggleMicListening()}
     onOpenSettings={() => void hud.toggleSettings(true)}
-    onOpenUrl={(url) => void hud.openExternalUrl(url)}
     onCopyText={handleCopy}
     {focusFollowupTick}
     {panicWipeTick}
@@ -671,7 +656,6 @@
     {apiKeysConfigured}
     {asrModels}
     {downloadProgress}
-    {githubStats}
     {updateState}
     requestedTab={requestedSettingsTab}
     logs={appLogs}
@@ -725,7 +709,6 @@
     {settings}
     {stealth}
     {apiKeysConfigured}
-    {githubStats}
     resetTick={onboardingResetTick}
     onRequestMacosPermission={(kind) =>
       void hud.requestMacosPermission(kind).then((p) => (macosPermissions = p)).catch(() => {})}

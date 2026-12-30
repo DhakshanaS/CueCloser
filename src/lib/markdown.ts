@@ -6,7 +6,7 @@ export interface RenderedMarkdown {
   codeBlocks: Array<{ language: string; code: string }>;
 }
 
-const MATH_TOKEN_PREFIX = 'OPENCLUELY_MATH_TOKEN_';
+const MATH_TOKEN_PREFIX = 'CUECLOSER_MATH_TOKEN_';
 
 function escapeHtml(raw: string): string {
   return raw

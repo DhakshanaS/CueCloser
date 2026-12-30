@@ -55,7 +55,6 @@
     onAnswerIt?: () => void;
     onToggleMic?: () => void;
     onOpenSettings?: () => void;
-    onOpenUrl?: (url: string) => void;
     onCopyText: (text: string) => void;
     onClearHistory: () => void;
     onClose: () => void;
@@ -90,7 +89,6 @@
     onAnswerIt = () => {},
     onToggleMic,
     onOpenSettings,
-    onOpenUrl,
     onCopyText,
     onClearHistory,
     onClose,
@@ -645,25 +643,6 @@
         >
           <CornerDownLeft class="w-3.5 h-3.5" />
         </button>
-      </div>
-
-      <div class="flex items-center justify-end px-1 text-[10px] text-slate-500">
-        <div class="flex items-center gap-2.5">
-          <button
-            type="button"
-            onclick={() => onOpenUrl?.('https://techycsr.dev')}
-            class="hover:text-emerald-300 transition-colors cursor-pointer"
-          >
-            @TechyCSR
-          </button>
-          <button
-            type="button"
-            onclick={() => onOpenUrl?.('https://x.com/OpenCluely')}
-            class="hover:text-emerald-300 transition-colors cursor-pointer"
-          >
-            X @OpenCluely
-          </button>
-        </div>
       </div>
     </div>
   </div>

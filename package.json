@@ -1,10 +1,10 @@
 {
-  "name": "opencluely",
-  "version": "2.1.0",
+  "name": "cuecloser",
+  "version": "1.0.0",
   "license": "MIT",
-  "author": "TechyCSR",
+  "author": "DhakshanaS",
   "private": true,
-  "description": "Private, stealth desktop AI copilot built with Tauri v2, Rust, and Svelte 5",
+  "description": "Live sales-call copilot built with Tauri v2, Rust and Svelte 5",
   "type": "module",
   "scripts": {
     "dev": "vite",

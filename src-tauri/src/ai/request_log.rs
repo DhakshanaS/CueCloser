@@ -1,6 +1,6 @@
 //! One log line per AI request: provider, model, HTTP status and request id. The line never
 //! holds the key, the prompt, the transcript or the reply. `tracing` carries it to
-//! `logs\opencluely.log` (see `logger.rs`).
+//! `logs\cuecloser.log` (see `logger.rs`).
 
 use serde_json::Value;
 use std::time::Instant;
@@ -9,11 +9,9 @@ use tracing::{info, warn};
 /// Reply headers that hold the provider's own request id, in the order they are tried.
 const REQUEST_ID_HEADERS: &[&str] = &[
     "request-id",      // Anthropic
-    "x-request-id",    // OpenAI, Groq, Deepgram and most compatible servers
+    "x-request-id",    // OpenAI, Groq and most compatible servers
     "x-ds-trace-id",   // DeepSeek
     "x-generation-id", // OpenRouter
-    "x-requestid",     // Azure Speech
-    "dg-request-id",   // Deepgram
 ];
 const MAX_ID_CHARS: usize = 100;
 

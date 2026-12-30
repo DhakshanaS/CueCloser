@@ -68,7 +68,7 @@ export function getGlobalShortcutsForOs(os?: string | null): readonly ShortcutMe
   return [
     { keys: labels.snapKey, action: 'Ask AI about the full screen' },
     { keys: labels.snipKey, action: 'Ask AI about a screen area' },
-    { keys: labels.hideKey, action: 'Hide / show OpenCluely' },
+    { keys: labels.hideKey, action: 'Hide / show CueCloser' },
     { keys: labels.clickThroughKey, action: 'Click through overlay toggle' },
     { keys: labels.micKey, action: 'Start / stop voice listening' },
     { keys: labels.chatKey, action: 'Open Answer & Chat box' },

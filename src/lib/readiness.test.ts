@@ -11,66 +11,24 @@ function makeModels(installed: boolean): AsrModelSpec[] {
   return [
     {
       id: 'tinyasr:en-ru-uk',
-      engine: 'tinyasr',
       label: 'TinyASR en-ru-uk (INT4)',
       languages: 'en, ru, uk',
       approxMb: 38,
       installed,
-      available: true,
-    },
-    {
-      id: 'moonshine:streaming-tiny',
-      engine: 'moonshine_streaming',
-      label: 'Moonshine Streaming tiny (English)',
-      languages: 'en',
-      approxMb: 0,
-      installed: false,
-      available: false,
     },
   ];
 }
 
 describe('feature readiness checks', () => {
-  it('flags a missing TinyASR model and clears once installed', () => {
-    const s = structuredClone(defaultSettings);
-    expect(s.sttEngine).toBe('tinyasr');
-    const missing = checkVoiceReadiness(s, {}, makeModels(false));
+  it('flags a missing speech model and clears once installed', () => {
+    const missing = checkVoiceReadiness(makeModels(false));
     expect(missing.ready).toBe(false);
     expect(missing.shortReason).toContain('not downloaded');
     expect(missing.message).toContain('TinyASR');
 
-    const ready = checkVoiceReadiness(s, {}, makeModels(true));
-    expect(ready.ready).toBe(true);
-  });
-
-  it('explains that Moonshine is not built in yet', () => {
-    const s = structuredClone(defaultSettings);
-    s.sttEngine = 'moonshine_streaming';
-    const blocked = checkVoiceReadiness(s, {}, makeModels(true));
-    expect(blocked.ready).toBe(false);
-    expect(blocked.message).toContain('TinyASR');
-  });
-
-  it('flags missing cloud voice STT API keys', () => {
-    const s = structuredClone(defaultSettings);
-    s.sttEngine = 'groq_whisper';
-    expect(checkVoiceReadiness(s, {}, []).ready).toBe(false);
-    expect(checkVoiceReadiness(s, { groq: true }, []).ready).toBe(true);
-
-    s.sttEngine = 'deepgram';
-    expect(checkVoiceReadiness(s, {}, []).ready).toBe(false);
-    expect(checkVoiceReadiness(s, { deepgram: true }, []).ready).toBe(true);
-
-    s.sttEngine = 'azure_rest';
-    expect(checkVoiceReadiness(s, {}, []).ready).toBe(false);
-    expect(checkVoiceReadiness(s, { azure_speech: true }, []).ready).toBe(false);
-    expect(checkVoiceReadiness(s, { azure_speech: true, azure_region: true }, []).ready).toBe(true);
-
-    s.sttEngine = 'gemini_live';
-    const missing = checkVoiceReadiness(s, {}, []);
-    expect(missing.ready).toBe(false);
-    expect(missing.message).toContain('Settings -> AI Models');
-    expect(checkVoiceReadiness(s, { gemini: true }, []).ready).toBe(true);
+    expect(checkVoiceReadiness(makeModels(true)).ready).toBe(true);
+    // The list is empty until the app has loaded it, which is no reason for a warning.
+    expect(checkVoiceReadiness([]).ready).toBe(true);
   });
 
   it('requires API key for default Gemini unless a custom route is configured', () => {
@@ -101,9 +59,6 @@ describe('feature readiness checks', () => {
       enabled: r.provider === 'groq',
     }));
     expect(checkAiReadiness(groqSelected, { gemini: true }).ready).toBe(true);
-
-    // Voice-only Deepgram STT key alone must not count as an LLM key.
-    expect(checkAiReadiness(s, { deepgram: true }).ready).toBe(false);
 
     // Custom key with disabled Custom or placeholder baseUrl must not mark AI ready.
     expect(checkAiReadiness(s, { custom: true }).ready).toBe(false);

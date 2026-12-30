@@ -740,7 +740,7 @@ mod tests {
             CreateWindowExW(
                 WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
                 w!("STATIC"),
-                w!("OpenCluelyHiddenTest"),
+                w!("CueCloserHiddenTest"),
                 WS_POPUP,
                 0,
                 0,
@@ -763,7 +763,7 @@ mod tests {
             CreateWindowExW(
                 WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
                 w!("STATIC"),
-                w!("OpenCluelyPopupTest"),
+                w!("CueCloserPopupTest"),
                 WS_POPUP,
                 0,
                 0,

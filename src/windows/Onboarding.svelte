@@ -6,7 +6,6 @@
     Check,
     CheckCircle2,
     Cpu,
-    Download,
     ExternalLink,
     EyeOff,
     GripHorizontal,
@@ -15,12 +14,12 @@
     Mic,
     Shield,
     Sparkles,
-    Star,
   } from 'lucide-svelte';
   import { handleDragRegionMouseDown } from '../lib/drag';
   import { clonePlain } from '../lib/clone';
   import { getOsLabels, type MacosPermissionsStatus } from '../lib/platform';
-  import type { AppSettings, GitHubRepoStats, LlmProviderId, StealthStatus } from '../lib/types';
+  import { PROJECT_URL } from '../lib/project';
+  import type { AppSettings, LlmProviderId, StealthStatus } from '../lib/types';
 
   interface Props {
     platformOs?: string;
@@ -28,7 +27,6 @@
     settings: AppSettings;
     stealth: StealthStatus;
     apiKeysConfigured?: Record<string, boolean>;
-    githubStats?: GitHubRepoStats | null;
     resetTick?: number;
     skipLoader?: boolean;
     onRequestMacosPermission?: (kind: 'screen' | 'accessibility' | 'microphone') => void;
@@ -45,7 +43,6 @@
     settings,
     stealth,
     apiKeysConfigured = {},
-    githubStats = null,
     resetTick = 0,
     skipLoader = false,
     onRequestMacosPermission,
@@ -202,7 +199,7 @@
     ></div>
 
     {#if showLoader}
-      <!-- @OpenCluely Brand Splash Loader -->
+      <!-- CueCloser Brand Splash Loader -->
       <div class="relative z-10 flex-1 flex flex-col justify-between p-6">
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div
@@ -211,7 +208,7 @@
         >
           <div class="inline-flex items-center gap-1.5 text-[11px] font-mono text-slate-400 pointer-events-none">
             <GripHorizontal class="w-3.5 h-3.5 text-slate-500" />
-            <span>@OpenCluely V2</span>
+            <span>CueCloser</span>
           </div>
           <button
             type="button"
@@ -233,16 +230,16 @@
           <div class="space-y-1.5">
             <div class="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-500/10 px-3 py-0.5 text-[11px] font-mono text-emerald-200">
               <span class="h-1.5 w-1.5 rounded-full bg-emerald-400 led-pulse"></span>
-              <span>@OpenCluely V2</span>
+              <span>CueCloser</span>
             </div>
             <h1 class="text-xl font-semibold tracking-tight text-white">
-              Initializing Invisible Copilot
+              Getting your call copilot ready
             </h1>
             <p class="text-xs text-slate-400 max-w-xs mx-auto">
               {loadProgress < 50
-                ? 'Enabling screen-share invisibility & non-focus lock...'
+                ? 'Hiding the overlay from screen share...'
                 : loadProgress < 90
-                  ? 'Preparing local OCR & voice engine...'
+                  ? 'Preparing speech recognition...'
                   : 'Workspace ready'}
             </p>
           </div>
@@ -255,45 +252,9 @@
               ></div>
             </div>
             <div class="text-[10px] font-mono text-slate-500">
-              Loading @OpenCluely · {loadProgress}%
+              Loading CueCloser · {loadProgress}%
             </div>
           </div>
-
-          {#if githubStats}
-            <button
-              type="button"
-              onclick={() => onOpenUrl?.(githubStats.repoUrl)}
-              class="inline-flex items-center gap-3 rounded-full border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] px-3 py-1 text-[10px] font-mono text-slate-300 transition-colors cursor-pointer"
-            >
-              <span class="inline-flex items-center gap-1 text-amber-300">
-                <Star class="w-3 h-3 fill-amber-300" />
-                {githubStats.stars.toLocaleString()} stars
-              </span>
-              <span class="text-slate-600">·</span>
-              <span class="inline-flex items-center gap-1 text-emerald-300">
-                <Download class="w-3 h-3" />
-                {githubStats.downloads.toLocaleString()} downloads
-              </span>
-            </button>
-          {/if}
-        </div>
-
-        <div class="flex items-center justify-center gap-4 text-[10px] text-slate-500">
-          <button
-            type="button"
-            onclick={() => onOpenUrl?.('https://techycsr.dev')}
-            class="hover:text-emerald-300 transition-colors cursor-pointer"
-          >
-            @TechyCSR
-          </button>
-          <span>·</span>
-          <button
-            type="button"
-            onclick={() => onOpenUrl?.('https://x.com/OpenCluely')}
-            class="hover:text-emerald-300 transition-colors cursor-pointer"
-          >
-            X @OpenCluely
-          </button>
         </div>
       </div>
     {:else}
@@ -312,7 +273,7 @@
                 <Sparkles class="w-3.5 h-3.5 text-emerald-300" />
               </div>
               <div>
-                <div class="text-xs font-semibold tracking-wide text-white leading-tight">@OpenCluely V2</div>
+                <div class="text-xs font-semibold tracking-wide text-white leading-tight">CueCloser</div>
                 <div class="text-[9px] font-mono text-slate-400 leading-tight">First-Time Setup</div>
               </div>
             </div>
@@ -347,46 +308,36 @@
                 <div class="flex items-center justify-between gap-2 flex-wrap">
                   <div class="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[10px] font-medium text-emerald-200">
                     <Shield class="w-3 h-3" />
-                    <span>Invisible on Screen Share</span>
+                    <span>Not in your screen share</span>
                   </div>
 
                   <button
                     type="button"
-                    onclick={() => onOpenUrl?.(githubStats?.repoUrl ?? 'https://github.com/TechyCSR/OpenCluely')}
-                    class="inline-flex items-center gap-2 rounded-full border border-white/15 bg-black/35 hover:bg-black/55 px-2.5 py-0.5 text-[10px] font-mono transition-colors cursor-pointer"
-                    title="Open TechyCSR/OpenCluely on GitHub"
+                    onclick={() => onOpenUrl?.(PROJECT_URL)}
+                    class="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/35 hover:bg-black/55 px-2.5 py-0.5 text-[10px] font-mono text-slate-300 transition-colors cursor-pointer"
+                    title="Open CueCloser on GitHub"
                   >
-                    <span class="inline-flex items-center gap-1 text-amber-300">
-                      <Star class="w-3 h-3 fill-amber-300" />
-                      {githubStats ? githubStats.stars.toLocaleString() : 'GitHub'}
-                    </span>
-                    {#if githubStats}
-                      <span class="text-slate-600">·</span>
-                      <span class="inline-flex items-center gap-1 text-emerald-300">
-                        <Download class="w-3 h-3" />
-                        {githubStats.downloads.toLocaleString()}
-                      </span>
-                    {/if}
+                    GitHub
                     <ExternalLink class="w-2.5 h-2.5 text-slate-400" />
                   </button>
                 </div>
 
-                <h1 class="text-lg font-semibold text-white">Undetectable AI Copilot Built for Live Screens</h1>
+                <h1 class="text-lg font-semibold text-white">Know what to say next on a sales call</h1>
                 <p class="text-xs text-slate-300 leading-relaxed">
-                  Zero accounts, zero telemetry. OpenCluely hides from Zoom, Teams, Meet, Discord & OBS, hears both sides of the call on your PC, and shows what to say next.
+                  Hears both sides of the call on this PC and shows a reply from your own knowledge base. No account and no telemetry. Only the text of the call and your knowledge base go to the AI provider you choose.
                 </p>
               </div>
 
               <div class="grid grid-cols-3 gap-2.5">
                 <div class="rounded-xl border border-cyan-400/20 bg-cyan-500/[0.05] p-3 space-y-1.5">
                   <AudioLines class="w-4 h-4 text-cyan-300" />
-                  <div class="text-[11px] font-semibold text-slate-100">Invisible Audio Input</div>
+                  <div class="text-[11px] font-semibold text-slate-100">Both sides of the call</div>
                   <div class="text-[10px] text-slate-400 leading-snug">Mic (Me) + speaker loopback (Client) transcribed on your PC as people speak.</div>
                 </div>
                 <div class="rounded-xl border border-emerald-400/20 bg-emerald-500/[0.05] p-3 space-y-1.5">
                   <EyeOff class="w-4 h-4 text-emerald-300" />
-                  <div class="text-[11px] font-semibold text-slate-100">Stealth Screen & Focus</div>
-                  <div class="text-[10px] text-slate-400 leading-snug">Hidden on recordings; clicking controls never triggers browser tab-switch alerts.</div>
+                  <div class="text-[11px] font-semibold text-slate-100">Stays out of the way</div>
+                  <div class="text-[10px] text-slate-400 leading-snug">Clients who watch your shared screen do not see your notes.</div>
                 </div>
                 <div class="rounded-xl border border-violet-400/20 bg-violet-500/[0.05] p-3 space-y-1.5">
                   <MessageSquare class="w-4 h-4 text-violet-300" />
@@ -419,7 +370,7 @@
               <div class="grid grid-cols-2 gap-2">
                 {#each [
                   { id: 'gemini', title: 'Google Gemini', sub: 'Fastest multimodal · Free tier' },
-                  { id: 'groq', title: 'Groq', sub: 'Ultra-low latency Llama / Whisper' },
+                  { id: 'groq', title: 'Groq', sub: 'Very fast open models' },
                   { id: 'openrouter', title: 'OpenRouter', sub: 'All models via single key' },
                   { id: 'anthropic', title: 'Anthropic Claude', sub: 'Fast, grounded reply cards' },
                 ] as item (item.id)}
@@ -516,9 +467,9 @@
             <div class="space-y-3.5">
               <div class="flex items-start justify-between gap-3">
                 <div>
-                  <h1 class="text-lg font-semibold text-white">Speech Engine & Quick Shortcuts</h1>
+                  <h1 class="text-lg font-semibold text-white">Speech Model & Quick Shortcuts</h1>
                   <p class="text-xs text-slate-400 mt-0.5">
-                    Pick the speech engine that runs on your PC (no cloud key needed). Download its model or switch engines anytime in Settings -> Audio & Speech.
+                    Speech recognition runs on this PC and needs no key. Download its model in Settings -> Audio & Speech.
                   </p>
                 </div>
                 <div class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-cyan-500/15 border border-cyan-400/30">
@@ -527,29 +478,13 @@
               </div>
 
               <div class="space-y-2">
-                {#each [
-                  { id: 'tinyasr', title: 'TinyASR en-ru-uk · Recommended (~38 MB)', desc: 'Streaming, with end-of-turn detection for instant reply cards.' },
-                  { id: 'moonshine_streaming', title: 'Moonshine Streaming tiny · English', desc: 'Arrives in Phase 2.' },
-                ] as model (model.id)}
-                  <button
-                    type="button"
-                    onclick={() => {
-                      draftEdited = true;
-                      draft.sttEngine = model.id as AppSettings['sttEngine'];
-                    }}
-                    class="w-full rounded-xl border p-3 text-left text-xs transition-all cursor-pointer flex items-center justify-between gap-3 {draft.sttEngine === model.id
-                      ? 'border-cyan-400/55 bg-cyan-500/15 text-cyan-100'
-                      : 'border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.07]'}"
-                  >
-                    <div>
-                      <div class="font-semibold">{model.title}</div>
-                      <div class="text-[10px] text-slate-400 mt-0.5">{model.desc}</div>
-                    </div>
-                    {#if draft.sttEngine === model.id}
-                      <CheckCircle2 class="w-4 h-4 text-cyan-300 shrink-0" />
-                    {/if}
-                  </button>
-                {/each}
+                <div class="rounded-xl border border-cyan-400/55 bg-cyan-500/15 p-3 text-xs text-cyan-100 flex items-center justify-between gap-3">
+                  <div>
+                    <div class="font-semibold">TinyASR en-ru-uk (~38 MB)</div>
+                    <div class="text-[10px] text-slate-400 mt-0.5">Live words for both speakers, and it knows when somebody has finished.</div>
+                  </div>
+                  <CheckCircle2 class="w-4 h-4 text-cyan-300 shrink-0" />
+                </div>
               </div>
 
               <div class="rounded-xl border border-white/10 bg-black/30 p-3 grid grid-cols-2 gap-x-4 gap-y-1.5 text-[10px]">
@@ -622,20 +557,6 @@
             >
               Back
             </button>
-            <button
-              type="button"
-              onclick={() => onOpenUrl?.('https://techycsr.dev')}
-              class="text-[10px] text-slate-500 hover:text-emerald-300 transition-colors cursor-pointer"
-            >
-              @TechyCSR
-            </button>
-            <button
-              type="button"
-              onclick={() => onOpenUrl?.('https://x.com/OpenCluely')}
-              class="text-[10px] text-slate-500 hover:text-emerald-300 transition-colors cursor-pointer"
-            >
-              X @OpenCluely
-            </button>
           </div>
 
           {#if step < 3}
@@ -652,7 +573,7 @@
               onclick={finish}
               class="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 px-4 py-1.5 text-xs font-semibold text-slate-950 transition-all cursor-pointer shadow-sm shadow-emerald-950/50"
             >
-              Launch OpenCluely <ArrowRight class="w-3.5 h-3.5" />
+              Launch CueCloser <ArrowRight class="w-3.5 h-3.5" />
             </button>
           {/if}
         </div>

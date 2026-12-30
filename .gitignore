@@ -26,3 +26,6 @@ Thumbs.db
 # Client files hold personal details; only the template belongs in the repository
 sales-kb/clients/*
 !sales-kb/clients/_template.md
+
+# A real knowledge base holds prices and client details. Keep yours outside the repository or here
+/my-kb/

@@ -1,24 +1,17 @@
-name: Feature Request
-description: Pitch an idea or improvement for OpenCluely V2
+name: Feature request
+description: An idea that would make calls easier
 title: "[Feature]: "
 labels: ["enhancement"]
 body:
   - type: textarea
     id: problem
     attributes:
-      label: What problem does this solve?
-      description: Tell us what's annoying or missing right now.
+      label: What happens on a call today that should be better?
     validations:
       required: true
   - type: textarea
     id: proposal
     attributes:
-      label: What should it do?
-      description: Describe how you picture it working in the HUD / Settings.
+      label: What should the app do?
     validations:
       required: true
-  - type: textarea
-    id: context
-    attributes:
-      label: Extra context (Optional)
-      description: Mockups, links, or notes on shortcuts / stealth compatibility.

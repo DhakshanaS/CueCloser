@@ -1,300 +1,229 @@
-> **Sales Copilot fork.** This branch turns OpenCluely V2 into a live sales-call assistant:
-> streaming on-device speech recognition (TinyASR), Client/Me speaker tags, and (soon) reply
-> cards from your own knowledge base. See [SALES_COPILOT.md](SALES_COPILOT.md) for status,
-> build steps and licences. The rest of this README describes upstream OpenCluely.
-
 <div align="center">
 
-<p>
-  <a href="#download">
-    <img src="https://opencluely.techycsr.dev/announce-strip.svg" width="880" alt="macOS V2 is now live (Apple Silicon &amp; Intel) - Download v2.1.0 for Windows &amp; macOS" />
-  </a>
-</p>
+<img src="docs/images/logo.png" width="96" alt="CueCloser icon: a speech bubble with three lines" />
 
-# OpenCluely V2
+# CueCloser
 
-**Your invisible, zero-BS, local-first AI desktop copilot.**
+**A live sales-call copilot that answers from your own knowledge base, and can't make up a price.**
 
-Rebuilt from the ground up in **Tauri v2, Rust, and Svelte 5**. It stays tiny (~6 MB), vanishes on Zoom, Google Meet, Microsoft Teams, Discord, and OBS, hears your mic + call audio offline, reads your screen in milliseconds, splits clean code into its own sidebar, types solutions smoothly into editors, and auto-updates cleanly inside the app.
+Tauri v2 · Rust · Svelte 5 · on-device speech recognition · Windows 10/11
 
-<p>
-  <a href="https://github.com/TechyCSR/OpenCluely/stargazers"><img src="https://img.shields.io/github/stars/TechyCSR/OpenCluely?style=for-the-badge&color=111111&labelColor=000000" alt="GitHub Stars" /></a>
-  <a href="https://github.com/TechyCSR/OpenCluely/releases/latest"><img src="https://img.shields.io/github/v/release/TechyCSR/OpenCluely?style=for-the-badge&label=Latest&color=111111&labelColor=000000" alt="Latest release" /></a>
-  <a href="https://github.com/TechyCSR/OpenCluely/releases"><img src="https://img.shields.io/github/downloads/TechyCSR/OpenCluely/total?style=for-the-badge&color=111111&labelColor=000000" alt="Total Downloads" /></a>
-  <a href="https://github.com/TechyCSR/OpenCluely/network/members"><img src="https://img.shields.io/github/forks/TechyCSR/OpenCluely?style=for-the-badge&color=111111&labelColor=000000" alt="Forks" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-111111?style=for-the-badge&labelColor=000000" alt="MIT License" /></a>
-  <img src="https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64%20%7C%20macOS%2013%2B-111111?style=for-the-badge&labelColor=000000" alt="Platform Windows x64 and macOS 13+" />
-</p>
-
-<a href="https://opencluely.techycsr.dev"><b>Website</b></a> &nbsp;|&nbsp;
-<a href="#download"><b>Download</b></a> &nbsp;|&nbsp;
-<a href="#whats-new-in-v2"><b>What's New in V2</b></a> &nbsp;|&nbsp;
-<a href="#keyboard-shortcuts"><b>Shortcuts</b></a> &nbsp;|&nbsp;
-<a href="#build-from-source"><b>Build From Source</b></a> &nbsp;|&nbsp;
-<a href="CONTRIBUTING.md"><b>Contributing</b></a> &nbsp;|&nbsp;
-<a href="https://x.com/OpenCluely"><b>X (OpenCluely)</b></a>
+[How it works](#how-it-works) ·
+[Design decisions](#design-decisions) ·
+[Quick start](#quick-start) ·
+[Build your knowledge base](docs/KNOWLEDGE_BASE_GUIDE.md) ·
+[Architecture](docs/ARCHITECTURE.md)
 
 </div>
 
 ---
 
-## Demo
+A client asks "what does it cost, and can you also do X?" You have about two seconds before the
+silence gets awkward. The answer exists, somewhere in your price list, your FAQ and your head.
 
-https://github.com/user-attachments/assets/896a7140-1e85-405d-bfbe-e05c9f3a816b
+CueCloser listens to both sides of the call on your PC. Click **Answer it** and a card appears:
+three bullets to glance at, then the same answer in full sentences to read aloud. Every fact comes
+from a folder of text files that you wrote, and every number is checked in code before you see it.
 
----
+A real card, for the made-up business in
+[`examples/harbor-bookkeeping`](examples/harbor-bookkeeping):
 
-## What It Is
+```text
+Client   Can you do 25 percent off on the growth plan?
 
-**OpenCluely V2** is a free, private, open-source AI desktop sidekick for coding interviews, live debugging, meetings, and everyday dev work. It floats quietly over your apps while staying invisible on Zoom, Google Meet, Microsoft Teams, Discord, and OBS.
+PRICING
+  • Growth is USD 449 per month, billed monthly by card.
+  • Discount is only 10% off, for 12 months paid in advance.
+  • I'll confirm the exact price by email today.          <- replaced by the check
 
-No logins, no subscriptions, no background tracking. Your API keys stay encrypted inside **Windows Credential Manager** or **macOS Keychain**, chats stay on your own drive until you wipe them, and prompts go straight from your PC or Mac to whichever AI provider you pick (or stay 100% offline with Ollama + Whisper).
+Read aloud
+  The Growth package is USD 449 per month, billed by card on day 1. Our only discount is 10% off
+  when you pay 12 months in advance. I'll confirm the exact price by email today. Would paying
+  12 months upfront work for your budget?
 
----
+Sources   shared/pricing.yaml#growth, #annual, #terms
+Blocked   "25 is not in pricing.yaml"
+```
 
-## What's New in V2
+The model had repeated the client's 25 in its third bullet. The knowledge base has no such discount, so
+the app swapped the line before it reached the screen.
 
-Compared to the [v1 Electron edition (`v1` branch)](https://github.com/TechyCSR/OpenCluely/tree/v1), **V2** is a native **Rust + Tauri v2** rebuild:
+## The idea: three projects that solve each other's problem
 
-| Area | OpenCluely v1 ([`v1`](https://github.com/TechyCSR/OpenCluely/tree/v1)) | **OpenCluely V2** |
-| :--- | :--- | :--- |
-| **Desktop Runtime** | Heavy Electron + Chromium bundle | **Tauri v2 + Rust + Svelte 5** (~6 MB installer) |
-| **Screen-Share Stealth** | Basic content protection | **Capture Hiding (`WDA_EXCLUDEFROMCAPTURE` / `NSWindowSharingNone`) + Non-Focus Mode** |
-| **Audio & Voice** | Python Whisper CLI / Azure | **Dual Capture (WASAPI / CoreAudio + ScreenCaptureKit) + Silero VAD v5 + `whisper.cpp`** |
-| **Screen Reading** | Full JPEG upload only | **Cursor-Monitor Snap + Region Snip + Native OCR (Windows OCR / Apple Vision) + Vision Fallback** |
-| **AI Providers (BYOK)** | Gemini primary | **7 Providers With Auto Failover** (Gemini, Groq, OpenRouter, OpenAI, Claude, Ollama, Custom) |
-| **Code Workflow** | Inline Markdown blocks | **Dedicated Code Sidebar (Comment-Free) + Auto-Type (`Play` / `Pause` / `End`) + Tap-to-Type** |
-| **Chat & Updates** | In-memory single view, manual updates | **Saved Multi-Chat Sessions (`chats.json`) + Signed In-App Auto-Updater (`v2.0.4+`)** |
-| **Setup & Runtime** | Required Node/Python setup | **Self-contained C++ runtime, silent WebView2 check, bundled Inter font** |
+I did not start from an empty folder. I looked for a strong existing piece for each part of the
+problem, and picked three open source projects from three different worlds:
 
----
+| Piece | What it is good at | What it lacks alone |
+|---|---|---|
+| [OpenCluely](https://github.com/TechyCSR/OpenCluely) | A light desktop overlay that captures mic and speaker sound separately | Knows nothing about your business. Built for interviews and coding |
+| [TinyASR](https://github.com/dkaraush/tinyasr) | Streaming speech recognition in a 38 MB model, on a normal CPU, with end-of-turn detection | Gives words, not answers |
+| [ICM](https://github.com/RinDig/Interpretable-Context-Methodology) | A way to structure context as small files in layers, so people can read and fix it | Made for step-by-step agent work, not for a live call |
 
-## Core Highlights
+Each one covers a gap of the others. The overlay gives two clean sound channels, so no model has to
+guess who is speaking. TinyASR turns them into text without a cloud service or a bill per minute. ICM
+gives the AI facts that a salesperson, not a developer, can keep up to date.
 
-- **Invisible on Screen Share & Focus-Safe:** Hides from Zoom, Teams, Meet, Discord, and OBS. Buttons never steal keyboard focus so standard browsers don't fire random *"tab switched"* alerts. Even if you hide the overlay (`Ctrl+Shift+V`) and relaunch the app shortcut, single-instance relaunch brings your HUD right back cleanly.
-- **Offline Dual Audio + Smart Captions:** Listens to your mic and speaker loopback together (WASAPI on Windows, CoreAudio + ScreenCaptureKit on macOS). Local Whisper models (`Base`, `Small`, `Large v3 Turbo`) run on CPU with Pause/Resume/Cancel downloads and $0 voice bills, plus automatic trailing-sentence drain when you stop (`Alt+R` / `Ctrl+Option+R`).
-- **Gemini Live Real-Time Voice (Optional):** Pick **Gemini Live (Real-Time)** in **Settings -> Audio & Whisper** to stream audio to Google's `gemini-3.5-transcribe-live` model with your existing Gemini key. Captions update while people speak, your mic and the speaker audio each get their own session (so labels stay correct), short pauses join into one question, and sessions renew before Google's 10-minute limit.
-- **Cursor-Monitor Snap, Region Snip & Live Watch:** Hit `Ctrl+Shift+S` to snap the monitor under your cursor (or `Ctrl+Shift+A` to drag a region). Native OCR (Windows OCR / Apple Vision) reads text in milliseconds before falling back to vision for diagrams. Need hands-free tracking? Toggle **Live Watch** for automatic interval checks.
-- **Clean Code Sidebar, Auto-Type & Tap-to-Type:** Moves code blocks into a right-hand sidebar stripped of comments. Use humanized **Auto-Type** (with live countdown + `Play`, `Pause`, `End`/`Esc`), or flip on **Tap-to-Type** *(Experimental)* to type one character of the solution per key tap at your own pace. Administrator windows blocked by UIPI fall back to auto-clipboard + `Ctrl+V`.
-- **Saved Multi-Chat Sessions (`< >`):** Every Snap, Snip, Voice turn, Dropped File, and follow-up lands in your active chat. Hop between chats with `< >`, start `+ New Chat`, or wipe an active session anytime.
-- **Drag-and-Drop Solving & Profile Context:** Drop screenshots (`.png`, `.jpg`, `.webp`) or code/text files straight onto the pill or Answer Box, or drop a `.txt`/`.md` resume in Preferences to tailor behavioral answers.
-- **Signed In-App Auto-Updater (`v2.0.4+`):** Checks quietly after startup and keeps a **Check Updates** button right in the Settings header and **Preferences -> About**. When a new version drops, a subtle `i` icon lights up on the pill and an **Install** button shows in Settings (verified with Minisign + rollout control at `server.opencluely.techycsr.dev`, with cancellable downloads and zero settings/key loss across updates).
-- **Guide, Logs & Honest UI:** Filterable live logs (`ALL`, `ERROR`, `WARN`, `INFO`) in **Preferences -> Guide & Logs**, plain-English `(i)` tooltips across settings, one-click **Reset Defaults**, and live repo stats in **About**.
+The work was in the joints between them: making an agent methodology fit into one fast request, making speech
+recognition keep up on a busy laptop, and making it safe to read an AI's words to a paying client.
 
----
+## How it works
 
-## Download
+```mermaid
+flowchart LR
+    subgraph PC["On your PC"]
+        SPK["Speaker sound<br/>(Client)"] --> L1["TinyASR lane"]
+        MIC["Microphone<br/>(Me)"] --> L2["TinyASR lane"]
+        L1 --> T["Transcript<br/>of the whole call"]
+        L2 --> T
+        KB["ICM knowledge base<br/>+ one client file"] --> P["Prompt"]
+        T -->|"Answer it"| P
+        CHECK["Number check<br/>against pricing.yaml"] --> CARD["Reply card"]
+        NOTES["Call notes in<br/>clients/name.md"] --> KB
+    end
+    P --> LLM["AI provider<br/>you choose"]
+    LLM -->|"streamed JSON"| CHECK
+    T -->|"call ends"| LLM2["Notes request"]
+    LLM2 --> NOTES
+```
 
-### Windows (10 / 11 x64)
+1. **Hear.** Speaker sound is the client, the microphone is you. Each has its own recognition thread.
+2. **Collect.** The client's words add up through every pause until you click **Answer it**.
+3. **Ground.** The whole call, your knowledge base and one client file go out in a single request.
+4. **Check.** Code compares each number in the reply with your files, and replaces what doesn't match.
+5. **Remember.** When the call ends, a second request writes dated notes into the client's file, so
+   the next call starts where this one stopped.
+
+## Design decisions
+
+The interesting part of applied AI is where the model stops and ordinary code begins. These are the
+choices I would defend in a review.
+
+**The model proposes, code decides.** A prompt that says "never invent a price" is a wish.
+[`pricing.rs`](src-tauri/src/copilot/pricing.rs) reads every number in a reply and accepts a price only
+if amount, currency, package and billing period match `pricing.yaml`. Otherwise the line becomes "I'll
+confirm the exact price by email today", which is still something you can say. Amounts written as
+words are blocked too, since they would slip past a check on digits.
+
+**No vector database.** A small company's sales knowledge fits in the context window. Retrieval would
+add a step that can silently miss the one line that matters. Instead the whole folder (at most 200 KB)
+goes into the prompt as a stable prefix that providers can cache, and ICM's router becomes a decision
+the model takes inside one request instead of an extra round trip.
+
+**Two sound channels instead of speaker recognition.** Telling voices apart with a model is hard and
+fails in ways you can't see. Windows already knows which sound came from the speakers and which from
+the microphone.
+
+**A button beat automation.** The first version answered by itself whenever the client paused. But
+people pause in the middle of a thought, so a pause is a poor sign that it is your turn. Now the
+words collect until you click. Automatic cards are still there as a setting, off by default.
+
+**Show the first useful words first.** The model writes bullets before the long answer, and the app
+reads them out of the unfinished JSON. You can start talking while the rest is still being written.
+
+**Different trust for different text.** Your files are facts. What was heard on a call is only "said
+on a call": it can never become a price, not even weeks later through the notes. The transcript is
+marked as data and never as instructions, and the call notes can only be added in one place of a file.
+
+**Memory is a text file.** What the app remembers about a client is Markdown that you can open,
+correct or delete. No hidden profile.
+
+### A bug worth telling
+
+In early tests, words were cut apart and then whole pieces of speech went missing. A faster model
+would not have helped. When Windows plays no sound, it sends no audio at all, so the app fills in silence to let a
+turn end. But after a slow step, it took *its own delay* for silence and added even more audio to the
+queue. Being late made it later. The fix was to tell "the source is quiet" apart from "I am behind".
+A live-speed test with the real model now fails if any sound is skipped.
+
+## What I measured
+
+Small samples from one Windows PC. They show the order of size, and are not a benchmark.
+
+| What | Result |
+|---|---|
+| Click to first bullets, Claude Haiku 5.5 | about 5 s usually, 1.3 to 7.3 s over 9 answers |
+| Full spoken answer after the bullets | about 0.5 s later |
+| Click to first bullets, Claude Sonnet 5.5 without thinking | 4.4 s, 1 answer |
+| Speech model download | about 38 MB |
+| Windows installer | about 7 MB |
+| Automated tests | about 170 in Rust and 64 in the UI |
+
+**Not measured yet:** word error rate on real calls and accents, and how often a card is really used.
+Both need recordings that people agreed to. That is the next step, before any new feature.
+
+## Quick start
+
+There is no ready-made download yet, so you build it once. You need
+[Rust](https://rustup.rs) 1.92+, [Node.js](https://nodejs.org) 22+, and
+[Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with
+"Desktop development with C++".
 
 ```powershell
-powershell -NoProfile -Command "irm https://opencluely.techycsr.dev/install-win.ps1 | iex"
+git clone https://github.com/DhakshanaS/CueCloser.git
 ```
-
-Or download the [Setup `.exe`](https://github.com/TechyCSR/OpenCluely/releases/latest).
-
-### macOS (13+ Apple Silicon & Intel)
-
-```bash
-curl -fsSL https://opencluely.techycsr.dev/install-mac.sh | bash
-```
-
-Or download the `.dmg` for [Apple Silicon / Intel](https://github.com/TechyCSR/OpenCluely/releases/latest).
-
-*(Linux builds remain on the [`v1` branch](https://github.com/TechyCSR/OpenCluely/tree/v1).)*
-
-<details>
-<summary>First-launch prompts & permissions (only if needed)</summary>
-
-- **Windows SmartScreen:** Click **More info -> Run anyway**.
-- **macOS manual `.dmg`:** Drag `OpenCluely.app` to **Applications**; if blocked on first open, run `xattr -cr /Applications/OpenCluely.app` (handled automatically by the 1-line script).
-- **macOS permissions:** Allow **Screen & System Audio Recording** and **Microphone** in Onboarding (plus **Accessibility** for Auto-Type).
-
-</details>
-
----
-
-## Quick Flow
-
-1. **Setup Wizard:** First launch opens the Onboarding walkthrough: check screen-share invisibility, drop in an AI key (**Google Gemini**, **Groq**, **OpenRouter**, **OpenAI**, **Claude**, or local **Ollama**) and hit **Test**, then pick your default offline Whisper model.
-2. **Snap (`Ctrl+Shift+S`) or Snip (`Ctrl+Shift+A`):** Captures your problem and opens the Answer Box with streaming explanations on the left and clean code in the **Code Sidebar** on the right.
-3. **Live Voice (`Alt+R`):** Captures mic + speaker audio with live captions so you can solve spoken questions straight in the active chat.
-4. **Stay in Context (`< >`):** Follow-ups, voice turns, files, and screenshots stay grouped per chat session.
-5. **Type Cleanly:** Hit **Type** (or enable **Tap** when turned on in Settings) and steer anytime with `Play` / `Pause` / `End` or `Esc`. Typing waits while you hold `Ctrl`, `Alt` or `Win`, so no typed key becomes a shortcut.
-
----
-
-## Keyboard Shortcuts
-
-| Action | Shortcut | Description |
-| :--- | :--- | :--- |
-| **Snap Screen** | `Ctrl + Shift + S` | Capture the whole monitor under your cursor and solve |
-| **Snip Area** | `Ctrl + Shift + A` | Drag across any region on your cursor's monitor to solve |
-| **Toggle Voice** | `Alt + R` *(Win)* / `Ctrl + Option + R` *(Mac)* | Start / stop dual mic + speaker transcription (drains trailing speech) |
-| **Open / Focus Chat** | `Ctrl + Shift + C` | Open the Answer & Code Sidebar window and focus follow-up input |
-| **Click-Through Mode** | `Alt + A` *(Win)* / `Ctrl + Option + A` *(Mac)* | Let mouse clicks pass straight through the floating Toolbar & Answer Box |
-| **Show / Hide Overlay** | `Ctrl + Shift + V` | Instantly hide or restore all OpenCluely windows |
-| **Preferences** | `Ctrl + ,` | Open / close Preferences (`Models`, `Audio`, `Skills`, `Stealth`, `Logs`, `About`) |
-| **Panic Clear** | `Ctrl + Alt + Q` *(Win)* / `Ctrl + Option + Q` *(Mac)* | Immediately hide overlay, stop audio/typing/Auto-Watch, and wipe active session state |
-| **Stop Action** | `Esc` | Abort Auto-Type / Tap-to-Type immediately or cancel an active region snip |
-
----
-
-## Build From Source
-
-### Prerequisites (Windows 10 / 11 x64)
-
-- **Node.js 22+** and **npm**
-- **Rust (`stable-x86_64-pc-windows-msvc`)** via [rustup.rs](https://rustup.rs)
-- **Visual Studio 2022 Build Tools** (`Desktop development with C++`, Windows 10/11 SDK, CMake, Ninja)
-- **LLVM (`libclang.dll`)** for `whisper-rs-sys` bindgen (`$env:LIBCLANG_PATH` set to the folder containing `libclang.dll`)
-
-### Run Checks & Dev Mode
 
 ```powershell
-git clone https://github.com/TechyCSR/OpenCluely.git
-cd OpenCluely
-npm ci
-
-# Frontend typechecks & Vitest suite
-npm run check
-npm test
-npm run build
-
-# Rust formatting, strict Clippy, and unit tests (from VS Developer prompt or with LIBCLANG_PATH + Ninja set)
-cd src-tauri
-cargo fmt --all --check
-cargo clippy --all-targets -- -D warnings
-cargo test --locked
-cd ..
-
-# Launch live desktop dev mode
-npm run tauri dev
+cd CueCloser; npm ci; npx tauri build
 ```
 
-### Build Local Windows NSIS Setup `.exe`
+The installer is then in `src-tauri\target\release\bundle\nsis\`. To change the code, use
+`npx tauri dev` instead.
 
-Because release artifacts enable updater signing (`createUpdaterArtifacts: true`), pass an inline config override when building unsigned installers locally without `TAURI_SIGNING_PRIVATE_KEY`:
+Then, in the app:
 
-```powershell
-npx tauri build --bundles nsis -c '{"bundle":{"createUpdaterArtifacts":false}}'
-```
+1. **Settings -> AI Models**: add a key for one provider and click **Test**. Claude, Gemini, OpenAI,
+   Groq, DeepSeek, OpenRouter, Claude Code or your own OpenAI-compatible server all work.
+2. **Settings -> Audio & Speech**: download the speech model, and set the sound source to **Both**.
+3. In the same place, **Browse** to `examples/harbor-bookkeeping` and click **Check**.
+4. Press `Alt+R` to listen, play a video or join a test call, and click **Answer it**.
 
-*(For portable CPU compatibility matching release CI, also set `$env:GGML_NATIVE="OFF"; $env:GGML_AVX512="OFF"` before building.)*
+Then make it yours: **[Build a knowledge base for your business](docs/KNOWLEDGE_BASE_GUIDE.md)**.
+It takes one to two hours, needs no code, and ends with tests that show whether it can be trusted.
 
-Output installer lands at:
-`src-tauri/target/release/bundle/nsis/OpenCluely_<version>_x64-setup.exe`
+| Shortcut | Action |
+|---|---|
+| `Alt+R` | Start or stop listening |
+| `Ctrl+Shift+C` | Open the answer window |
+| `Ctrl+Shift+V` | Hide or show the overlay |
+| `Ctrl+Shift+S` / `Ctrl+Shift+A` | Ask about the screen, or a part of it |
+| `Ctrl+Alt+Q` | Hide everything and clear the session |
 
----
+## Privacy and fair use
 
-### Build & Run on macOS (Apple Silicon & Intel)
+- **Sound never leaves your PC.** The text of the call, your knowledge base and the picked client file
+  go to the AI provider you chose. There is no server of mine, no account and no telemetry.
+- API keys are kept in Windows Credential Manager. Requests are logged with provider, model, status
+  and request id, never with the key or the text.
+- The overlay is hidden from screen sharing, so that your notes are not on the client's screen. You can
+  turn that off in **Settings -> Stealth & Keys**.
+- **Tell people.** In many places you must inform the other side, or get their consent, before a call is
+  transcribed. That is your responsibility. "I use an assistant that takes notes, is that okay?" is
+  one sentence, and a good start for a relationship.
+- Not meant for interviews, exams, or any place where such help is not allowed.
 
-#### Prerequisites (macOS 13.0+)
+## Limits
 
-- **macOS 13.0 (Ventura) or newer** (required by `ScreenCaptureKit` for native system audio capture)
-- **Xcode Command Line Tools** + **Homebrew packages** (`cmake`, `llvm`, `node`, `rust`):
+- Tested on Windows 11 only. The macOS code from OpenCluely is still there, but I have not run it.
+- The speech model knows English, Russian and Ukrainian. Names are its weak spot.
+- The number check covers numbers. It can't catch a wrong promise made in words.
 
-```zsh
-xcode-select --install
-brew install cmake llvm node rust
-# Apple Silicon Macs: load Homebrew into your current terminal PATH (and persist for new terminals)
-echo 'eval "$(/opt/homebrew/bin/brew shellenv)"' >> ~/.zprofile
-eval "$(/opt/homebrew/bin/brew shellenv)"
-```
+## Credits
 
-*(Prefer `rustup` instead of Homebrew `rust`? Run `brew install rustup && rustup-init -y && source "$HOME/.cargo/env"`.)*
+CueCloser stands on other people's work:
 
-#### Compile, Test & Run in Dev Mode
+- **[OpenCluely](https://github.com/TechyCSR/OpenCluely)** by TechyCSR (MIT). This is a fork: the
+  overlay, sound capture, screen reading and provider code started there, and its history is kept here.
+- **[TinyASR](https://github.com/dkaraush/tinyasr)** (Apache-2.0). Its models were trained mainly on
+  YODAS v3 (CC BY 3.0).
+- **[ICM](https://github.com/RinDig/Interpretable-Context-Methodology)** by RinDig (MIT), the
+  structure of the knowledge base.
+- [Silero VAD](https://github.com/snakers4/silero-vad) (MIT), which finds speech in sound.
 
-```zsh
-git clone https://github.com/TechyCSR/OpenCluely.git
-cd OpenCluely
-eval "$(/opt/homebrew/bin/brew shellenv)" 2>/dev/null || true
-export LIBCLANG_PATH="$(brew --prefix llvm)/lib"
+What I added: the streaming recognition lanes and turn detection, the ICM loader, the price and number
+check, reply cards, client files with call notes, and the knowledge base template, guide and example.
+I built it with Claude Code as a coding partner. The product decisions, the hands-on testing
+and the choice of what to combine are mine.
 
-npm ci
-npm run check
-npm test
-npm run build
+## Licence
 
-cd src-tauri
-cargo fmt --all --check
-cargo clippy --all-targets -- -D warnings
-cargo test --locked
-cd ..
-
-npm run tauri dev
-```
-
-#### Build `.app` & `.dmg` Bundle Locally
-
-Pass the inline config override so unsigned local builds skip updater signing (`TAURI_SIGNING_PRIVATE_KEY`):
-
-```zsh
-eval "$(/opt/homebrew/bin/brew shellenv)" 2>/dev/null || true
-export LIBCLANG_PATH="$(brew --prefix llvm)/lib"
-export MACOSX_DEPLOYMENT_TARGET=13.0
-export CMAKE_OSX_DEPLOYMENT_TARGET=13.0
-export GGML_NATIVE=OFF
-npx tauri build --bundles app,dmg -c '{"bundle":{"createUpdaterArtifacts":false}}'
-```
-
-*(On headless/SSH macOS builds without an active Finder desktop session, prepend `CI=true` so `.dmg` creation skips Finder AppleScript styling.)*
-
-*(Pass `--target universal-apple-darwin` after `rustup target add aarch64-apple-darwin x86_64-apple-darwin` if you want a universal binary.)*
-
-Build outputs land at:
-- `src-tauri/target/release/bundle/macos/OpenCluely.app`
-- `src-tauri/target/release/bundle/dmg/OpenCluely_<version>_aarch64.dmg` (or `_x64.dmg` on Intel)
-
-#### First-Launch macOS Permissions & Gatekeeper Note
-
-1. **Unsigned Gatekeeper quarantine:** If macOS blocks launching a locally copied or unsigned `.app` ("OpenCluely is damaged / cannot be opened"), strip quarantine and open it cleanly:
-   ```bash
-   xattr -cr /Applications/OpenCluely.app
-   open /Applications/OpenCluely.app
-   ```
-2. **Privacy & Security permissions** (prompted automatically in Onboarding, or under **System Settings -> Privacy & Security**):
-   - **Screen & System Audio Recording:** needed for Snap/Snip captures and system/call loopback audio (`ScreenCaptureKit`).
-   - **Microphone:** needed for mic capture.
-   - **Accessibility:** needed only for **Auto-Type** and **Tap-to-Type** (`CGEvent` / `CGEventTap`). Without it, snippets copy cleanly to clipboard for `Cmd + V`.
-3. **macOS Shortcuts:** OpenCluely uses `Ctrl + Shift + S` (Snap), `Ctrl + Shift + A` (Snip), `Ctrl + Option + R` (Voice), `Ctrl + Shift + C` (Chat), `Ctrl + Option + A` (Click-through), `Ctrl + Shift + V` (Show/Hide), `Ctrl + ,` (Preferences), `Ctrl + Option + Q` (Panic Clear), and `Esc` (Stop).
-
----
-
-## Contributing & Security
-
-- Wanna contribute? Read [CONTRIBUTING.md](CONTRIBUTING.md) first: keep PRs focused to one bug/feature at a time and follow [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
-- Found a security issue? Check [SECURITY.md](SECURITY.md) to report it privately instead of posting in public issues.
-
----
-
-## Privacy & Ethics
-
-OpenCluely collects zero analytics, sends zero background telemetry, and requires zero accounts. Audio capture, VAD, Whisper transcription, local OCR (Windows OCR / Apple Vision), chat storage (`chats.json`), and settings (`settings.json`) stay strictly on your local disk, and API keys stay encrypted by **Windows Credential Manager** or **macOS Keychain**.
-
-OpenCluely is built for learning, interview prep, and personal productivity. You are responsible for following the rules of any platform, employer, or assessment you join.
-
----
-
-## License
-
-Released under the [MIT License](LICENSE) | Copyright © 2025–2026 **@TechyCSR**.
-
----
-
-## Acknowledgments
-
-- [Tauri v2](https://tauri.app/), [whisper.cpp](https://github.com/ggerganov/whisper.cpp) & [whisper-rs](https://codeberg.org/tazz4843/whisper-rs) for the native Rust & offline speech core
-- Google Gemini, Groq, OpenRouter, OpenAI, Anthropic, and Ollama for inference backends
-- [Vysper by varun-singhh](https://github.com/varun-singhh/Vysper) for original v1 UI and stealth inspiration
-
----
-
-<div align="center">
-
-Built & maintained by **[@TechyCSR](https://techycsr.dev)** · **[GitHub](https://github.com/TechyCSR)** · **[X (OpenCluely)](https://x.com/OpenCluely)**
-
-If **OpenCluely V2** helped you out, drop a star ⭐
-
-</div>
+[MIT](LICENSE)

@@ -1,0 +1,37 @@
+# The only place with prices. Every number here is invented for the example.
+currency: USD
+updated: 2026-12-30
+packages:
+  - sku: starter
+    name: "Starter"
+    price: 249
+    billing: monthly
+    includes:
+      - "1 bank account and 1 card"
+      - "Monthly report by email"
+    limits:
+      - "Up to 100 transactions per month"
+  - sku: growth
+    name: "Growth"
+    price: 449
+    billing: monthly
+    includes:
+      - "Up to 5 bank accounts and cards"
+      - "Monthly report and a 30 minute call"
+      - "Supplier bills"
+    limits:
+      - "Up to 400 transactions per month"
+  - sku: catch-up
+    name: "Catch-up project"
+    price: 900
+    billing: one_time
+    includes:
+      - "Up to 12 months of past transactions"
+discounts:
+  - id: annual
+    rule: "10% off when a client pays 12 months in advance"
+    max_percent: 10
+    needs_approval_above_percent: 10
+terms:
+  min_contract_months: 3
+  payment: "By card on day 1 of each month"

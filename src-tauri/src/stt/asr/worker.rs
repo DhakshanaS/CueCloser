@@ -5,7 +5,6 @@
 use super::{
     ASR_SAMPLE_RATE, AsrEngine, Speaker, StreamingAsr, TurnConfig, TurnOutput, TurnTracker,
 };
-use crate::config::settings::SttEngineMode;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -41,22 +40,14 @@ pub struct WorkerConfig {
     pub bias_terms: Vec<String>,
 }
 
-/// Loads the engine the settings name. Slow (reads model files): call off the async runtime.
-pub fn load_engine(mode: SttEngineMode, models_dir: &Path) -> Result<Arc<dyn AsrEngine>, String> {
-    match mode {
-        SttEngineMode::TinyAsr => {
-            let threads = std::thread::available_parallelism()
-                .map(|n| (n.get() / 4).clamp(1, 4))
-                .unwrap_or(1);
-            Ok(Arc::new(super::tinyasr_engine::TinyAsrEngine::load(
-                models_dir, threads,
-            )?))
-        }
-        SttEngineMode::MoonshineStreaming => {
-            super::moonshine_engine::MoonshineEngine::load(models_dir).map(Arc::from)
-        }
-        other => Err(format!("{other:?} is not a streaming engine")),
-    }
+/// Loads TinyASR. Slow (reads model files): call off the async runtime.
+pub fn load_engine(models_dir: &Path) -> Result<Arc<dyn AsrEngine>, String> {
+    let threads = std::thread::available_parallelism()
+        .map(|n| (n.get() / 4).clamp(1, 4))
+        .unwrap_or(1);
+    Ok(Arc::new(super::tinyasr_engine::TinyAsrEngine::load(
+        models_dir, threads,
+    )?))
 }
 
 enum LaneMsg {

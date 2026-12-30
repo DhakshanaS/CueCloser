@@ -307,27 +307,29 @@ mod tests {
             .expect("wav data chunk")
             + 8;
         bytes[data..]
-            .chunks_exact(2)
-            .map(|b| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32768.0)
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|b| f32::from(i16::from_le_bytes(*b)) / 32768.0)
             .collect()
     }
 
-    /// Real-model check: `SALESCOPILOT_TEST_MODELS=<models dir> SALESCOPILOT_TEST_WAV=<clip>
+    /// Real-model check: `CUECLOSER_TEST_MODELS=<models dir> CUECLOSER_TEST_WAV=<clip>
     /// cargo test --lib real_model -- --ignored --nocapture`. The clip holds two questions
     /// with a pause between them; each must become its own turn.
     #[test]
     #[ignore]
     fn real_model_turns_from_a_recorded_clip() {
         use super::super::{TurnConfig, TurnOutput, TurnTracker};
-        let models = std::env::var("SALESCOPILOT_TEST_MODELS").expect("SALESCOPILOT_TEST_MODELS");
-        let wav = std::env::var("SALESCOPILOT_TEST_WAV").expect("SALESCOPILOT_TEST_WAV");
+        let models = std::env::var("CUECLOSER_TEST_MODELS").expect("CUECLOSER_TEST_MODELS");
+        let wav = std::env::var("CUECLOSER_TEST_WAV").expect("CUECLOSER_TEST_WAV");
         let number = |name: &str, or: usize| {
             std::env::var(name)
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(or)
         };
-        let threads = number("SALESCOPILOT_TEST_THREADS", 2);
+        let threads = number("CUECLOSER_TEST_THREADS", 2);
         let engine = TinyAsrEngine::load(std::path::Path::new(&models), threads).expect("load");
         println!("languages: {:?}", engine.languages());
         let mut session = engine.new_session("en").expect("session");
@@ -368,14 +370,14 @@ mod tests {
             started.elapsed().as_secs_f32(),
             secs / started.elapsed().as_secs_f32()
         );
-        let expected = number("SALESCOPILOT_TEST_TURNS", 2);
+        let expected = number("CUECLOSER_TEST_TURNS", 2);
         assert_eq!(turns.len(), expected, "{turns:?}");
     }
 
     /// Live-speed check with the real model and the real lane: does it keep up without skipping
-    /// sound? Takes as long as the clip. Set SALESCOPILOT_TEST_MODELS and SALESCOPILOT_TEST_WAV,
-    /// SALESCOPILOT_TEST_WAV_ME for a second person who talks at the same time, and
-    /// SALESCOPILOT_TEST_BUSY for a number of threads that keep the CPU busy.
+    /// sound? Takes as long as the clip. Set CUECLOSER_TEST_MODELS and CUECLOSER_TEST_WAV,
+    /// CUECLOSER_TEST_WAV_ME for a second person who talks at the same time, and
+    /// CUECLOSER_TEST_BUSY for a number of threads that keep the CPU busy.
     #[test]
     #[ignore]
     fn real_model_keeps_up_with_live_speech() {
@@ -384,8 +386,8 @@ mod tests {
         use std::sync::atomic::{AtomicBool, Ordering};
         use std::sync::{Arc, Mutex};
         use std::time::{Duration, Instant};
-        let models = std::env::var("SALESCOPILOT_TEST_MODELS").expect("SALESCOPILOT_TEST_MODELS");
-        let wav = std::env::var("SALESCOPILOT_TEST_WAV").expect("SALESCOPILOT_TEST_WAV");
+        let models = std::env::var("CUECLOSER_TEST_MODELS").expect("CUECLOSER_TEST_MODELS");
+        let wav = std::env::var("CUECLOSER_TEST_WAV").expect("CUECLOSER_TEST_WAV");
         let number = |name: &str, or: usize| {
             std::env::var(name)
                 .ok()
@@ -394,15 +396,19 @@ mod tests {
         };
         let engine = TinyAsrEngine::load(std::path::Path::new(&models), 2).expect("load");
         let audio = read_wav_16k(std::path::Path::new(&wav));
-        let me = std::env::var("SALESCOPILOT_TEST_WAV_ME").ok();
+        let me = std::env::var("CUECLOSER_TEST_WAV_ME").ok();
         let me = me.map(|wav| read_wav_16k(std::path::Path::new(&wav)));
         let speakers = [Speaker::Client, Speaker::Me];
         let speakers = &speakers[..if me.is_some() { 2 } else { 1 }];
         let done = AtomicBool::new(false);
         let errors = Arc::new(Mutex::new(Vec::new()));
         std::thread::scope(|scope| {
-            for _ in 0..number("SALESCOPILOT_TEST_BUSY", 0) {
-                scope.spawn(|| while !done.load(Ordering::Relaxed) {});
+            for _ in 0..number("CUECLOSER_TEST_BUSY", 0) {
+                scope.spawn(|| {
+                    while !done.load(Ordering::Relaxed) {
+                        std::hint::spin_loop()
+                    }
+                });
             }
             let started = Instant::now();
             let sink = Arc::clone(&errors);
@@ -452,7 +458,7 @@ mod tests {
 
     #[test]
     fn missing_model_files_give_an_actionable_error() {
-        let dir = std::env::temp_dir().join("salescopilot-no-models");
+        let dir = std::env::temp_dir().join("cuecloser-no-models");
         let err = TinyAsrEngine::load(&dir, 1).err().unwrap();
         assert!(err.contains("Settings"));
     }

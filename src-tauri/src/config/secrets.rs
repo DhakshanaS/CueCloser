@@ -1,7 +1,7 @@
 #[cfg_attr(target_os = "macos", allow(dead_code))]
-const CREDENTIAL_PREFIX: &str = "OpenCluely:BYOK:";
+const CREDENTIAL_PREFIX: &str = "CueCloser:BYOK:";
 #[cfg(target_os = "macos")]
-const KEYCHAIN_SERVICE: &str = "OpenCluely:BYOK";
+const KEYCHAIN_SERVICE: &str = "CueCloser:BYOK";
 
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 fn target_name(provider: &str) -> String {
@@ -29,7 +29,7 @@ mod imp {
 
         let target = HSTRING::from(target_name(provider));
         let mut secret_bytes = trimmed.as_bytes().to_vec();
-        let user = HSTRING::from("opencluely-local-user");
+        let user = HSTRING::from("cuecloser-local-user");
 
         let cred = CREDENTIALW {
             Flags: Default::default(),
@@ -186,6 +186,6 @@ mod tests {
 
     #[test]
     fn target_name_normalizes_provider_case() {
-        assert_eq!(target_name("  Gemini "), "OpenCluely:BYOK:gemini");
+        assert_eq!(target_name("  Gemini "), "CueCloser:BYOK:gemini");
     }
 }

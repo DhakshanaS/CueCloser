@@ -261,7 +261,7 @@
         type="button"
         onclick={onHideAll}
         class="rounded-lg p-1.5 text-slate-400 hover:bg-white/10 hover:text-slate-100 transition-colors cursor-pointer"
-        title={`Hide OpenCluely (${osLabels.hideKey} · Panic clear ${osLabels.panicKey})`}
+        title={`Hide CueCloser (${osLabels.hideKey} · Panic clear ${osLabels.panicKey})`}
       >
         <EyeOff class="w-3.5 h-3.5" />
       </button>

@@ -51,7 +51,6 @@ pub struct MacosPermissions {
 pub struct AppState {
     pub settings: Mutex<AppSettings>,
     pub chats: Mutex<ChatStore>,
-    pub github_stats_cache: Mutex<Option<(std::time::Instant, GitHubRepoStats)>>,
     pub coordinator: WindowCoordinator,
     pub pipeline: Arc<PipelineRuntime>,
     pub auto_reply: Arc<AutoReply>,
@@ -68,15 +67,6 @@ impl Drop for ActiveFlagGuard<'_> {
     fn drop(&mut self) {
         self.0.store(false, Ordering::Release);
     }
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GitHubRepoStats {
-    pub stars: u64,
-    pub downloads: u64,
-    pub forks: u64,
-    pub repo_url: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -112,9 +102,6 @@ fn key_presence_map() -> HashMap<String, bool> {
         "anthropic",
         "deepseek",
         "custom",
-        "deepgram",
-        "azure_speech",
-        "azure_region",
     ] {
         map.insert(
             provider.to_string(),
@@ -152,75 +139,6 @@ fn build_bootstrap_payload(state: &AppState) -> AppBootstrapPayload {
 #[tauri::command]
 fn get_app_state(_app: AppHandle, state: State<AppState>) -> AppBootstrapPayload {
     build_bootstrap_payload(&state)
-}
-
-const GITHUB_STATS_TTL: std::time::Duration = std::time::Duration::from_secs(300);
-const GITHUB_REPO_API: &str = "https://api.github.com/repos/TechyCSR/OpenCluely";
-const GITHUB_RELEASES_API: &str =
-    "https://api.github.com/repos/TechyCSR/OpenCluely/releases?per_page=100";
-
-#[tauri::command]
-async fn get_github_repo_stats(state: State<'_, AppState>) -> Result<GitHubRepoStats, String> {
-    if let Ok(cache) = state.github_stats_cache.lock()
-        && let Some((fetched_at, ref cached)) = *cache
-        && fetched_at.elapsed() < GITHUB_STATS_TTL
-    {
-        return Ok(cached.clone());
-    }
-
-    let client = state.pipeline.http_client.clone();
-    let repo_req = client
-        .get(GITHUB_REPO_API)
-        .header("User-Agent", "OpenCluely-App")
-        .header("Accept", "application/vnd.github+json")
-        .timeout(std::time::Duration::from_secs(6))
-        .send();
-    let releases_req = client
-        .get(GITHUB_RELEASES_API)
-        .header("User-Agent", "OpenCluely-App")
-        .header("Accept", "application/vnd.github+json")
-        .timeout(std::time::Duration::from_secs(6))
-        .send();
-
-    let (repo_res, releases_res) = tokio::join!(repo_req, releases_req);
-    let repo_resp = repo_res.map_err(|e| format!("GitHub repo request failed: {e}"))?;
-    if !repo_resp.status().is_success() {
-        return Err(format!("GitHub repo HTTP {}", repo_resp.status()));
-    }
-    let repo_json: serde_json::Value = repo_resp
-        .json()
-        .await
-        .map_err(|e| format!("GitHub repo JSON error: {e}"))?;
-
-    let stars = repo_json["stargazers_count"].as_u64().unwrap_or(0);
-    let forks = repo_json["forks_count"].as_u64().unwrap_or(0);
-
-    let mut downloads = 0u64;
-    if let Ok(rel_resp) = releases_res
-        && rel_resp.status().is_success()
-        && let Ok(rel_json) = rel_resp.json::<serde_json::Value>().await
-        && let Some(arr) = rel_json.as_array()
-    {
-        for rel in arr {
-            if let Some(assets) = rel["assets"].as_array() {
-                for asset in assets {
-                    downloads =
-                        downloads.saturating_add(asset["download_count"].as_u64().unwrap_or(0));
-                }
-            }
-        }
-    }
-
-    let stats = GitHubRepoStats {
-        stars,
-        downloads,
-        forks,
-        repo_url: "https://github.com/TechyCSR/OpenCluely".to_string(),
-    };
-    if let Ok(mut cache) = state.github_stats_cache.lock() {
-        *cache = Some((std::time::Instant::now(), stats.clone()));
-    }
-    Ok(stats)
 }
 
 #[tauri::command]
@@ -1610,7 +1528,7 @@ fn register_global_shortcuts(app: &AppHandle) {
 
 pub fn run() {
     let env_filter = tracing_subscriber::EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| "opencluely=info".into());
+        .unwrap_or_else(|_| "cuecloser=info".into());
     tracing_subscriber::registry()
         .with(env_filter)
         .with(tracing_subscriber::fmt::layer())
@@ -1648,8 +1566,8 @@ pub fn run() {
             let local_data = app
                 .path()
                 .app_local_data_dir()
-                .unwrap_or_else(|_| std::env::temp_dir().join("OpenCluely"));
-            logger::init_log_file(local_data.join("logs").join("opencluely.log"));
+                .unwrap_or_else(|_| std::env::temp_dir().join("CueCloser"));
+            logger::init_log_file(local_data.join("logs").join("cuecloser.log"));
             let models_dir = local_data.join("models");
 
             let coordinator = WindowCoordinator::default();
@@ -1662,7 +1580,6 @@ pub fn run() {
             app.manage(AppState {
                 settings: Mutex::new(loaded),
                 chats: Mutex::new(chats),
-                github_stats_cache: Mutex::new(None),
                 coordinator,
                 pipeline,
                 auto_reply: Arc::default(),
@@ -1681,7 +1598,7 @@ pub fn run() {
                 st.coordinator
                     .ensure_startup_surfaces(&startup_handle, &current);
             });
-            info!("OpenCluely V2 HUD & Native Core active");
+            info!("CueCloser is ready");
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -1710,7 +1627,6 @@ pub fn run() {
             list_clients,
             select_client,
             retry_call_notes,
-            get_github_repo_stats,
             update_settings,
             reset_settings_to_defaults,
             restart_onboarding,
@@ -1758,7 +1674,7 @@ pub fn run() {
             cancel_app_update
         ])
         .build(tauri::generate_context!())
-        .expect("error while building OpenCluely")
+        .expect("error while building CueCloser")
         .run(|app, event| {
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { .. } = event
@@ -1821,9 +1737,9 @@ mod tests {
     #[test]
     fn web_links_keep_query_parameters_and_shell_metacharacters_intact() {
         assert_eq!(
-            checked_web_url("  https://github.com/TechyCSR/OpenCluely/issues?q=is%3Aopen&page=2 ")
+            checked_web_url("  https://github.com/DhakshanaS/CueCloser/issues?q=is%3Aopen&page=2 ")
                 .as_deref(),
-            Ok("https://github.com/TechyCSR/OpenCluely/issues?q=is%3Aopen&page=2")
+            Ok("https://github.com/DhakshanaS/CueCloser/issues?q=is%3Aopen&page=2")
         );
         assert_eq!(
             checked_web_url("https://example.com/?a=1&calc").as_deref(),

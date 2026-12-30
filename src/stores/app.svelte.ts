@@ -8,7 +8,6 @@ import type {
   CaptureRect,
   ChatSession,
   ChatStorePayload,
-  GitHubRepoStats,
   HudVisibilitySnapshot,
   CallNotesEvent,
   KbStatus,
@@ -38,8 +37,6 @@ export interface AppBootstrapPayload {
 
 export const defaultSettings: AppSettings = {
   audioSourceMode: 'dual',
-  sttEngine: 'tinyasr',
-  geminiLiveModel: 'gemini-3.5-transcribe-live',
   asrLanguage: 'en',
   vadSilenceMs: 400,
   asrBiasTerms: [],
@@ -81,9 +78,6 @@ export function createHudClient() {
   return {
     async bootstrap(): Promise<AppBootstrapPayload> {
       return invoke<AppBootstrapPayload>('get_app_state');
-    },
-    async getGitHubStats(): Promise<GitHubRepoStats> {
-      return invoke<GitHubRepoStats>('get_github_repo_stats');
     },
     async updateSettings(next: AppSettings): Promise<StealthStatus> {
       return invoke<StealthStatus>('update_settings', { next });

@@ -18,8 +18,11 @@ plain markdown, loaded in layers, each file small enough for a person to check.
 2. Replace every `[fill in]` in `shared/` and `stages/*/references/`.
 3. Put **every price in `shared/pricing.yaml`**, and only there. Cards show numbers from that
    file, never numbers the AI made up.
-4. Add product names, SKUs and competitor names to `shared/glossary.md`. They also help speech
-   recognition hear them correctly.
+4. Add product names, SKUs and competitor names to `shared/glossary.md`, so the AI knows which one
+   was meant when speech recognition gets a name wrong.
+
+The full guide, with a filled-in example and tests to run, is
+[docs/KNOWLEDGE_BASE_GUIDE.md](../docs/KNOWLEDGE_BASE_GUIDE.md).
 
 ## One file per client
 

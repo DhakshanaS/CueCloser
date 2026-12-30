@@ -513,8 +513,8 @@ mod tests {
     #[ignore = "needs Claude Code installed and signed in"]
     async fn live_notes_help_the_next_call() {
         let dir = TempKb::new();
-        // SALESCOPILOT_TEST_KB: a copy of a knowledge base to use for the card.
-        let card_kb = std::env::var("SALESCOPILOT_TEST_KB").ok();
+        // CUECLOSER_TEST_KB: a copy of a knowledge base to use for the card.
+        let card_kb = std::env::var("CUECLOSER_TEST_KB").ok();
         dir.write(
             "clients/acme.md",
             "# Acme Staffing\n- First name: Dana\n- Side: supply\n- Goal of the next call: sell a pilot\n",

@@ -409,8 +409,8 @@ where
             }
             if provider == LlmProviderId::Openrouter {
                 builder = builder
-                    .header("HTTP-Referer", "https://github.com/TechyCSR/OpenCluely")
-                    .header("X-Title", "OpenCluely");
+                    .header("HTTP-Referer", "https://github.com/DhakshanaS/CueCloser")
+                    .header("X-Title", "CueCloser");
             }
 
             builder.send().await.map_err(|e| {

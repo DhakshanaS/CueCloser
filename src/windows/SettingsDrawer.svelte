@@ -27,10 +27,10 @@
   import { handleDragRegionMouseDown } from '../lib/drag';
   import { getGlobalShortcutsForOs, getOsLabels, type MacosPermissionsStatus } from '../lib/platform';
   import { PROVIDER_PRESETS } from '../lib/catalog';
+  import { CREDITS, PROJECT_URL } from '../lib/project';
   import type {
     AppSettings,
     AppUpdateState,
-    GitHubRepoStats,
     KbStatus,
     LlmProviderId,
     LogEntry,
@@ -49,7 +49,6 @@
     apiKeysConfigured: Record<string, boolean>;
     asrModels: AsrModelSpec[];
     downloadProgress: ModelDownloadProgress | null;
-    githubStats?: GitHubRepoStats | null;
     updateState?: AppUpdateState | null;
     requestedTab?: { tab: 'about'; tick: number } | null;
     logs?: LogEntry[];
@@ -92,7 +91,6 @@
     apiKeysConfigured,
     asrModels,
     downloadProgress,
-    githubStats = null,
     updateState = null,
     requestedTab = null,
     logs = [],
@@ -334,12 +332,12 @@
         </span>
         <button
           type="button"
-          onclick={() => onOpenUrl?.(githubStats?.repoUrl ?? 'https://github.com/TechyCSR/OpenCluely')}
+          onclick={() => onOpenUrl?.(PROJECT_URL)}
           class="inline-flex items-center gap-1 rounded-full border border-amber-400/30 bg-amber-500/10 hover:bg-amber-500/20 px-2 py-0.5 text-[10px] font-mono text-amber-200 transition-colors cursor-pointer shrink-0"
-          title="Star TechyCSR/OpenCluely on GitHub"
+          title="Open CueCloser on GitHub"
         >
           <Star class="w-3 h-3 text-amber-300 fill-amber-300" />
-          <span>{githubStats ? githubStats.stars.toLocaleString() : 'GitHub'}</span>
+          <span>GitHub</span>
         </button>
       </div>
 
@@ -382,7 +380,7 @@
               ? (updateState.error ?? 'Update check failed. Click to retry')
               : updateState?.status === 'up_to_date'
                 ? `On latest version (v${updateState.currentVersion}). Click to check again`
-                : 'Check for the latest OpenCluely version'}
+                : 'Check for the latest CueCloser version'}
           >
             <RefreshCw class="w-3 h-3 {updateState?.status === 'checking' ? 'animate-spin' : ''}" />
             <span>
@@ -660,35 +658,17 @@
             <div class="flex items-center justify-between">
               <div>
                 <div class="flex items-center gap-1.5 font-medium">
-                  <span>Voice Recognition Engine</span>
-                  <button type="button" onclick={() => toggleInfo('sttEngine')} class="text-slate-400 hover:text-emerald-300 cursor-pointer" title="What does this do?">
+                  <span>Speech Recognition</span>
+                  <button type="button" onclick={() => toggleInfo('speech')} class="text-slate-400 hover:text-emerald-300 cursor-pointer" title="What does this do?">
                     <Info class="w-3.5 h-3.5" />
                   </button>
                 </div>
-                <div class="text-[11px] text-slate-400">Streaming on this PC (TinyASR, Moonshine) or a cloud API</div>
+                <div class="text-[11px] text-slate-400">TinyASR, on this PC. No audio leaves it.</div>
               </div>
-              <DropdownMenu
-                compact={false}
-                align="right"
-                value={draft.sttEngine}
-                options={[
-                  { id: 'tinyasr', label: 'TinyASR (on this PC)' },
-                  { id: 'moonshine_streaming', label: 'Moonshine Streaming (on this PC)' },
-                  { id: 'groq_whisper', label: 'Groq Cloud Voice' },
-                  { id: 'deepgram', label: 'Deepgram Nova-3' },
-                  { id: 'azure_rest', label: 'Azure Speech' },
-                  { id: 'gemini_live', label: 'Gemini Live (Real-Time)' },
-                ]}
-                onSelect={(id) => {
-                  const next = clonePlain(draft);
-                  next.sttEngine = id as AppSettings['sttEngine'];
-                  commit(next);
-                }}
-              />
             </div>
-            {#if openInfoKey === 'sttEngine'}
+            {#if openInfoKey === 'speech'}
               <p class="text-[10px] text-emerald-200/90 bg-emerald-500/10 rounded-lg px-2.5 py-1.5">
-                TinyASR and Moonshine Streaming turn speech into text on your PC as people speak, with no API cost; switching between them takes effect on the next listen. Or pick a cloud service if you already have a key. Gemini Live streams your audio to Google while you listen, so captions appear as people speak. It uses the Gemini key from the AI Models tab.
+                TinyASR turns speech into text on your PC as people speak, with no API cost. It knows English, Russian and Ukrainian.
               </p>
             {/if}
           </div>
@@ -736,7 +716,7 @@
                     <Info class="w-3.5 h-3.5" />
                   </button>
                 </div>
-                <div class="text-[11px] text-slate-400">Show words while they are spoken (heavier on CPU/GPU)</div>
+                <div class="text-[11px] text-slate-400">Show words while they are spoken</div>
               </div>
               <input
                 type="checkbox"
@@ -751,7 +731,7 @@
             </div>
             {#if openInfoKey === 'liveCaptions'}
               <p class="text-[10px] text-emerald-200/90 bg-emerald-500/10 rounded-lg px-2.5 py-1.5">
-                On: the speech engine re-reads the sentence about every second to show live text. Off: each sentence is transcribed once, when it ends, so the speech engine does less work. Gemini Live streams all audio either way; Off only hides its live words. Applies right away, even while listening.
+                On: the words show while they are spoken. Off: a sentence shows when it is finished. Applies right away, even while listening.
               </p>
             {/if}
           </div>
@@ -781,7 +761,7 @@
             </div>
             {#if openInfoKey === 'autoReply'}
               <p class="text-[10px] text-emerald-200/90 bg-emerald-500/10 rounded-lg px-2.5 py-1.5">
-                Off: the client's words collect until you click Answer it in the answer window. On: each pause makes a card too (TinyASR only). Each card sends the whole call so far and your knowledge base to the active provider in AI Models. The sound source must be Both or Computer Speaker Only. The client's voice is never heard with Your Microphone Only. Stop listening after each call, so the next client's cards start fresh.
+                Off: the client's words collect until you click Answer it in the answer window. On: each pause makes a card too. Each card sends the whole call so far and your knowledge base to the active provider in AI Models. The sound source must be Both or Computer Speaker Only. The client's voice is never heard with Your Microphone Only. Stop listening after each call, so the next client's cards start fresh.
               </p>
             {/if}
             <div class="flex items-center gap-1.5">
@@ -842,7 +822,7 @@
               </div>
               <input
                 type="range"
-                min="700"
+                min="400"
                 max="3200"
                 step="100"
                 value={draft.vadSilenceMs}
@@ -859,116 +839,14 @@
             </div>
             {#if openInfoKey === 'vadSilence'}
               <p class="text-[10px] text-emerald-200/90 bg-emerald-500/10 rounded-lg px-2.5 py-1.5">
-                Higher values wait longer during natural breathing pauses so a question isn't split into two incomplete parts. Gemini Live also uses it to join short spoken pieces into one question.
+                Higher values wait longer during natural breathing pauses so a question isn't split into two incomplete parts.
               </p>
             {/if}
           </div>
 
-          {#if draft.sttEngine === 'deepgram' || draft.sttEngine === 'azure_rest'}
-            <div class="pt-2 border-t border-white/10 space-y-2">
-              <div class="flex items-center justify-between text-[11px]">
-                <span class="font-medium">Cloud Speech API Key ({draft.sttEngine === 'deepgram' ? 'Deepgram' : 'Azure Speech'})</span>
-                {#if draft.sttEngine === 'deepgram'}
-                  {#if apiKeysConfigured.deepgram}
-                    <span class="text-[10px] font-mono text-emerald-300">Key Stored</span>
-                  {/if}
-                {:else}
-                  <span class="text-[10px] font-mono {apiKeysConfigured.azure_speech && apiKeysConfigured.azure_region ? 'text-emerald-300' : 'text-amber-300'}">
-                    {apiKeysConfigured.azure_speech && apiKeysConfigured.azure_region
-                      ? 'Key & Region Stored'
-                      : apiKeysConfigured.azure_speech
-                        ? 'Key Stored · Region Missing'
-                        : apiKeysConfigured.azure_region
-                          ? 'Region Stored · Key Missing'
-                          : 'Key & Region Needed'}
-                  </span>
-                {/if}
-              </div>
-              {#if draft.sttEngine === 'deepgram'}
-                <div class="flex items-center gap-1.5">
-                  <input
-                    type="password"
-                    value={keyInputs.deepgram ?? ''}
-                    oninput={(e) => (keyInputs.deepgram = e.currentTarget.value)}
-                    placeholder="Paste Deepgram API Key"
-                    class="flex-1 rounded-lg border border-white/10 bg-black/35 px-2.5 py-1.5 text-[11px] font-mono text-slate-200 outline-none focus:border-emerald-400/50"
-                  />
-                  <button
-                    type="button"
-                    onclick={() => saveKeyInput('deepgram', 'Deepgram')}
-                    class="rounded-lg bg-white/10 hover:bg-emerald-500/25 px-2.5 py-1.5 text-[11px] font-medium text-slate-200 cursor-pointer"
-                  >
-                    Save
-                  </button>
-                </div>
-              {:else}
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                  <div class="flex items-center gap-1.5">
-                    <input
-                      type="password"
-                      value={keyInputs.azure_speech ?? ''}
-                      oninput={(e) => (keyInputs.azure_speech = e.currentTarget.value)}
-                      placeholder="Azure Speech Key"
-                      class="flex-1 rounded-lg border border-white/10 bg-black/35 px-2.5 py-1.5 text-[11px] font-mono text-slate-200 outline-none focus:border-emerald-400/50"
-                    />
-                    <button
-                      type="button"
-                      onclick={() => saveKeyInput('azure_speech', 'Azure Speech')}
-                      class="rounded-lg bg-white/10 hover:bg-emerald-500/25 px-2.5 py-1.5 text-[11px] font-medium text-slate-200 cursor-pointer"
-                    >
-                      Save
-                    </button>
-                  </div>
-                  <div class="flex items-center gap-1.5">
-                    <input
-                      type="text"
-                      value={keyInputs.azure_region ?? ''}
-                      oninput={(e) => (keyInputs.azure_region = e.currentTarget.value)}
-                      placeholder="Region (e.g. eastus)"
-                      class="flex-1 rounded-lg border border-white/10 bg-black/35 px-2.5 py-1.5 text-[11px] font-mono text-slate-200 outline-none focus:border-emerald-400/50"
-                    />
-                    <button
-                      type="button"
-                      onclick={() => saveKeyInput('azure_region', 'Azure Region')}
-                      class="rounded-lg bg-white/10 hover:bg-emerald-500/25 px-2.5 py-1.5 text-[11px] font-medium text-slate-200 cursor-pointer"
-                    >
-                      Save
-                    </button>
-                  </div>
-                </div>
-              {/if}
-            </div>
-          {/if}
-
-          {#if draft.sttEngine === 'gemini_live'}
-            <div class="pt-2 border-t border-white/10 space-y-2">
-              <div class="flex items-center justify-between text-[11px]">
-                <span class="font-medium">Gemini Live Model</span>
-                <span class="text-[10px] font-mono {apiKeysConfigured.gemini ? 'text-emerald-300' : 'text-amber-300'}">
-                  {apiKeysConfigured.gemini ? 'Gemini Key Stored' : 'Gemini Key Needed (AI Models tab)'}
-                </span>
-              </div>
-              <input
-                type="text"
-                aria-label="Gemini Live Model"
-                value={draft.geminiLiveModel}
-                onchange={(e) => {
-                  const next = clonePlain(draft);
-                  next.geminiLiveModel = e.currentTarget.value.trim();
-                  commit(next);
-                }}
-                placeholder="gemini-3.5-transcribe-live"
-                class="w-full rounded-lg border border-white/10 bg-black/35 px-2.5 py-1.5 text-[11px] font-mono text-slate-200 outline-none focus:border-emerald-400/50"
-              />
-              <p class="text-[10px] text-slate-400">
-                Your mic and the speaker audio each get their own live session, so captions keep the right speaker. Sessions renew by themselves before Google's 10-minute limit.
-              </p>
-            </div>
-          {/if}
-
           <div class="pt-2 border-t border-white/10 space-y-2">
             <div class="flex items-center gap-1.5 font-medium">
-              <span>Speech Models on this PC (No Key Needed)</span>
+              <span>Speech Model (No Key Needed)</span>
               <button type="button" onclick={() => toggleInfo('asrModels')} class="text-slate-400 hover:text-emerald-300 cursor-pointer" title="What does this do?">
                 <Info class="w-3.5 h-3.5" />
               </button>
@@ -987,23 +865,7 @@
                   <div class="text-[10px] font-mono text-slate-400">{model.id}</div>
                 </div>
                 <div class="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={!model.available}
-                    onclick={() => {
-                      const next = clonePlain(draft);
-                      next.sttEngine = model.engine;
-                      commit(next);
-                    }}
-                    class="rounded px-2 py-1 text-[10px] font-medium cursor-pointer disabled:opacity-45 {draft.sttEngine === model.engine
-                      ? 'bg-emerald-500/25 text-emerald-200'
-                      : 'bg-white/10 text-slate-300'}"
-                  >
-                    {draft.sttEngine === model.engine ? 'Selected' : 'Select'}
-                  </button>
-                  {#if !model.available}
-                    <span class="text-[10px] font-mono text-amber-300">Coming in Phase 2</span>
-                  {:else if model.installed}
+                  {#if model.installed}
                     <span class="text-[10px] font-mono text-emerald-300">Ready</span>
                   {:else}
                     <button
@@ -1168,7 +1030,7 @@
               </div>
               {#if openInfoKey === 'hideShare'}
                 <p class="text-[10px] text-emerald-200/90 bg-emerald-500/10 rounded-lg px-2.5 py-1.5">
-                  You see OpenCluely normally on your monitor, while anyone watching your screen share or recording sees only your desktop behind it.
+                  You see CueCloser normally on your monitor, while anyone watching your screen share or recording sees only your desktop behind it.
                 </p>
               {/if}
             </div>
@@ -1255,7 +1117,7 @@
               </div>
               {#if openInfoKey === 'clickThrough'}
                 <p class="text-[10px] text-emerald-200/90 bg-emerald-500/10 rounded-lg px-2.5 py-1.5">
-                  Lets you click buttons behind OpenCluely without moving it. Press {osLabels.clickThroughKey} anytime to turn clicks back on. Settings stays clickable.
+                  Lets you click buttons behind CueCloser without moving it. Press {osLabels.clickThroughKey} anytime to turn clicks back on. Settings stays clickable.
                 </p>
               {/if}
             </div>
@@ -1309,10 +1171,10 @@
         <div class="space-y-3">
           <div class="rounded-xl border border-white/10 bg-white/[0.03] p-3.5 space-y-2">
             <div class="text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
-              Quick Start (0 to 10 Workflow)
+              Quick Start
             </div>
             <ol class="list-decimal list-inside space-y-1 text-[11px] text-slate-300 leading-relaxed">
-              <li><strong class="text-white">Set an AI Key</strong> in <em>AI Models</em> (Gemini <span class="font-mono">AIza...</span>, Groq <span class="font-mono">gsk_...</span>, OpenRouter, or offline Ollama) and click <strong class="text-white">Test</strong>.</li>
+              <li><strong class="text-white">Set an AI Key</strong> in <em>AI Models</em> (Claude, Gemini, OpenAI, Groq, DeepSeek or your own server) and click <strong class="text-white">Test</strong>.</li>
               <li><strong class="text-white">Pick your knowledge base folder</strong> in <em>Audio & Speech</em>. Reply cards are written from it.</li>
               <li><strong class="text-white">Whole Screen (<kbd class="font-mono">{osLabels.snapKey}</kbd>)</strong> or <strong class="text-white">Select Area (<kbd class="font-mono">{osLabels.snipKey}</kbd>)</strong>: sends what is on screen to AI and shows the answer in the Answer Box.</li>
               <li><strong class="text-white">Live Voice & Mic Chat (<kbd class="font-mono">{osLabels.micKey}</kbd> or Mic icon in Chat)</strong>: opens Answer Box with live captions & voice dictation in the same session.</li>
@@ -1415,56 +1277,29 @@
         </div>
       {:else}
         <div class="space-y-3.5">
-          <!-- @OpenCluely V2 App Card -->
           <div class="rounded-2xl border border-emerald-400/20 bg-gradient-to-br from-emerald-500/12 via-white/[0.02] to-cyan-500/10 p-4 space-y-3">
-            <div class="flex items-start justify-between gap-3 flex-wrap">
-              <div class="flex items-center gap-3">
-                <div class="h-10 w-10 rounded-xl bg-emerald-500/20 border border-emerald-400/35 flex items-center justify-center shrink-0">
-                  <Sparkles class="w-5 h-5 text-emerald-300" />
-                </div>
-                <div>
-                  <div class="flex items-center gap-2">
-                    <h2 class="text-sm font-semibold text-white">@OpenCluely V2</h2>
-                    <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200">
-                      v{updateState?.currentVersion ?? packageVersion}
-                    </span>
-                    <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-white/10 text-slate-300">
-                      {osLabels.osBadge}
-                    </span>
-                  </div>
-                  <p class="text-[11px] text-slate-300 mt-0.5">
-                    100% private, screen-share invisible desktop AI copilot with zero telemetry or cloud accounts.
-                  </p>
-                </div>
+            <div class="flex items-center gap-3">
+              <div class="h-10 w-10 rounded-xl bg-emerald-500/20 border border-emerald-400/35 flex items-center justify-center shrink-0">
+                <Sparkles class="w-5 h-5 text-emerald-300" />
               </div>
-
-              {#if githubStats}
-                <button
-                  type="button"
-                  onclick={() => onOpenUrl?.(githubStats.repoUrl)}
-                  class="inline-flex items-center gap-2 rounded-full border border-white/15 bg-black/35 hover:bg-black/55 px-3 py-1 text-[10px] font-mono text-slate-200 cursor-pointer"
-                >
-                  <span class="inline-flex items-center gap-1 text-amber-300">
-                    <Star class="w-3 h-3 fill-amber-300" />
-                    {githubStats.stars.toLocaleString()} stars
+              <div>
+                <div class="flex items-center gap-2">
+                  <h2 class="text-sm font-semibold text-white">CueCloser</h2>
+                  <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200">
+                    v{updateState?.currentVersion ?? packageVersion}
                   </span>
-                  <span class="text-slate-600">·</span>
-                  <span class="inline-flex items-center gap-1 text-emerald-300">
-                    <Download class="w-3 h-3" />
-                    {githubStats.downloads.toLocaleString()} downloads
+                  <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-white/10 text-slate-300">
+                    {osLabels.osBadge}
                   </span>
-                </button>
-              {/if}
-            </div>
-
-            <div class="grid grid-cols-2 gap-2 text-[11px] text-slate-300">
-              <div class="rounded-lg border border-white/10 bg-black/25 px-3 py-2">
-                <span class="font-medium text-white">Invisible Overlay:</span> Hidden from Zoom, Meet, Teams, Discord & OBS without stealing window focus.
-              </div>
-              <div class="rounded-lg border border-white/10 bg-black/25 px-3 py-2">
-                <span class="font-medium text-white">Offline Voice & Screen:</span> Local Whisper audio + fast {osLabels.ocrEngineName}.
+                </div>
+                <p class="text-[11px] text-slate-300 mt-0.5">
+                  Hears both sides of a sales call and shows what to say next, from your own knowledge base.
+                </p>
               </div>
             </div>
+            <p class="text-[11px] text-slate-300 rounded-lg border border-white/10 bg-black/25 px-3 py-2">
+              Speech recognition runs on this PC. The text of the call and your knowledge base go to the AI provider you chose, and nowhere else.
+            </p>
           </div>
 
           <!-- Software Updates -->
@@ -1541,48 +1376,19 @@
             {/if}
           </div>
 
-          <!-- Author Card (@TechyCSR) -->
-          <div class="rounded-xl border border-white/10 bg-white/[0.03] p-4 space-y-2.5">
-            <div class="flex items-center justify-between gap-2 flex-wrap">
-              <div>
-                <div class="text-[10px] font-mono uppercase tracking-wider text-emerald-300">Author & Maintainer</div>
-                <div class="text-sm font-semibold text-white mt-0.5">@TechyCSR</div>
-              </div>
-              <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-white/10 text-slate-300">Open Source Creator</span>
-            </div>
-            <p class="text-[11px] text-slate-300 leading-relaxed">
-              Built & maintained by <strong class="text-white">@TechyCSR</strong>. Focused on fast, private, local-first desktop AI tools built in Rust, Tauri, and Svelte.
-            </p>
-            <div class="flex items-center gap-2 flex-wrap pt-0.5">
+          <!-- Credits -->
+          <div class="rounded-xl border border-white/10 bg-white/[0.03] p-4 space-y-2">
+            <div class="text-xs font-semibold text-white">Built on</div>
+            {#each CREDITS as credit (credit.url)}
               <button
                 type="button"
-                onclick={() => onOpenUrl?.('https://techycsr.dev')}
-                class="rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/30 px-3 py-1.5 text-[11px] font-medium text-emerald-100 cursor-pointer"
+                onclick={() => onOpenUrl?.(credit.url)}
+                class="w-full rounded-lg bg-white/5 hover:bg-white/10 px-3 py-2 text-left text-[11px] cursor-pointer"
               >
-                Website · techycsr.dev
+                <span class="font-medium text-slate-100">{credit.name}</span>
+                <span class="text-slate-400"> · {credit.role}</span>
               </button>
-              <button
-                type="button"
-                onclick={() => onOpenUrl?.('https://github.com/TechyCSR')}
-                class="rounded-lg bg-white/10 hover:bg-white/20 px-3 py-1.5 text-[11px] font-medium text-slate-100 cursor-pointer"
-              >
-                GitHub · @TechyCSR
-              </button>
-              <button
-                type="button"
-                onclick={() => onOpenUrl?.('https://github.com/TechyCSR/OpenCluely')}
-                class="rounded-lg bg-white/10 hover:bg-white/20 px-3 py-1.5 text-[11px] font-medium text-slate-100 cursor-pointer"
-              >
-                OpenCluely Repo
-              </button>
-              <button
-                type="button"
-                onclick={() => onOpenUrl?.('https://x.com/OpenCluely')}
-                class="rounded-lg bg-white/10 hover:bg-white/20 px-3 py-1.5 text-[11px] font-medium text-slate-100 cursor-pointer"
-              >
-                X · @OpenCluely
-              </button>
-            </div>
+            {/each}
           </div>
 
           {#if osLabels.isMac}
@@ -1614,7 +1420,7 @@
                 </div>
               {/if}
               <p>
-                <strong class="text-slate-200">Gatekeeper on Direct Builds:</strong> If an unsigned <code class="font-mono">.dmg</code> build shows a Gatekeeper warning, right-click Open or run <code class="font-mono text-slate-200">xattr -cr /Applications/OpenCluely.app</code>.
+                <strong class="text-slate-200">Gatekeeper on Direct Builds:</strong> If an unsigned <code class="font-mono">.dmg</code> build shows a Gatekeeper warning, right-click Open or run <code class="font-mono text-slate-200">xattr -cr /Applications/CueCloser.app</code>.
               </p>
             </div>
           {:else}
@@ -1632,23 +1438,7 @@
 
     <!-- Footer -->
     <div class="px-4 py-2 border-t border-white/10 bg-black/25 flex items-center justify-between text-[10px] text-slate-500 shrink-0">
-      <span>@OpenCluely V2 · 100% Local & Private</span>
-      <div class="flex items-center gap-3">
-        <button
-          type="button"
-          onclick={() => onOpenUrl?.('https://techycsr.dev')}
-          class="hover:text-emerald-300 transition-colors cursor-pointer"
-        >
-          @TechyCSR
-        </button>
-        <button
-          type="button"
-          onclick={() => onOpenUrl?.('https://x.com/OpenCluely')}
-          class="hover:text-emerald-300 transition-colors cursor-pointer"
-        >
-          X @OpenCluely
-        </button>
-      </div>
+      <span>CueCloser · Speech recognition stays on this PC</span>
     </div>
   </div>
 </div>

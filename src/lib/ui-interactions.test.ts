@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { CREDITS, PROJECT_URL } from './project';
 import { flushSync, mount, unmount } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { defaultSettings } from '../stores/app.svelte';
@@ -84,7 +85,7 @@ describe('SettingsDrawer tabs & API key UI', () => {
 
     findTab('Audio & Speech').click();
     flushSync();
-    expect(target.textContent).toContain('Voice Recognition Engine');
+    expect(target.textContent).toContain('Speech Recognition');
 
     findTab('Screen').click();
     flushSync();
@@ -136,12 +137,6 @@ describe('Onboarding Step 2 API key setup', () => {
           summary: 'ok',
         },
         apiKeysConfigured: {},
-        githubStats: {
-          stars: 1229,
-          downloads: 10626,
-          forks: 289,
-          repoUrl: 'https://github.com/TechyCSR/OpenCluely',
-        },
         onSaveKey,
         onOpenUrl,
         onFinish: vi.fn(),
@@ -149,26 +144,22 @@ describe('Onboarding Step 2 API key setup', () => {
     });
     flushSync();
 
-    expect(target.textContent).toContain('@OpenCluely V2');
+    expect(target.textContent).toContain('CueCloser');
     expect(target.querySelector('.opaque-mode')).not.toBeNull();
-    expect(target.textContent).toContain('Initializing Invisible Copilot');
-    expect(target.textContent).toContain('1,229 stars');
-    expect(target.textContent).toContain('10,626 downloads');
+    expect(target.textContent).toContain('Getting your call copilot ready');
     const skipBtn = Array.from(target.querySelectorAll('button')).find((b) =>
       b.textContent?.includes('Skip')
     ) as HTMLButtonElement;
     skipBtn.click();
     flushSync();
-    expect(target.textContent).toContain('Invisible on Screen Share');
-    expect(target.textContent).toContain('Invisible Audio Input');
-    expect(target.textContent).toContain('Stealth Screen & Focus');
+    expect(target.textContent).toContain('Not in your screen share');
+    expect(target.textContent).toContain('Both sides of the call');
+    expect(target.textContent).toContain('Stays out of the way');
     expect(target.textContent).toContain('Live Reply Cards');
 
-    const repoBadge = target.querySelector('button[title="Open TechyCSR/OpenCluely on GitHub"]') as HTMLButtonElement;
-    expect(repoBadge.textContent).toContain('1,229');
-    expect(repoBadge.textContent).toContain('10,626');
+    const repoBadge = target.querySelector('button[title="Open CueCloser on GitHub"]') as HTMLButtonElement;
     repoBadge.click();
-    expect(onOpenUrl).toHaveBeenCalledWith('https://github.com/TechyCSR/OpenCluely');
+    expect(onOpenUrl).toHaveBeenCalledWith(PROJECT_URL);
 
     const continueBtn = Array.from(target.querySelectorAll('button')).find((b) =>
       b.textContent?.includes('Continue')
@@ -246,13 +237,12 @@ describe('Pill settings click', () => {
 });
 
 describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and speech model controls', () => {
-  it('renders single-session multi-source turns, loading state, voice button, New Session, and @TechyCSR link', () => {
+  it('renders single-session multi-source turns, loading state, voice button, and New Session', () => {
     const target = document.createElement('div');
     document.body.appendChild(target);
 
     const onToggleMic = vi.fn();
     const onClearHistory = vi.fn();
-    const onOpenUrl = vi.fn();
     const onCopyText = vi.fn();
     const onSelectSession = vi.fn();
     const onCreateSession = vi.fn();
@@ -293,7 +283,6 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and speech model
         onChangeIndex: vi.fn(),
         onSubmitFollowUp: vi.fn(),
         onToggleMic,
-        onOpenUrl,
         onCopyText,
         onClearHistory,
         onClose: vi.fn(),
@@ -308,8 +297,6 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and speech model
     expect(target.querySelector('.prose-hud')?.textContent).toContain('def two_sum');
     expect(target.querySelector('aside')).toBeNull();
     expect(target.textContent).toContain('2/2 · Chat 2');
-    expect(target.textContent).toContain('@TechyCSR');
-    expect(target.textContent).toContain('@OpenCluely');
 
     const prevChatBtn = target.querySelector('button[title="Previous saved chat"]') as HTMLButtonElement;
     prevChatBtn.click();
@@ -332,18 +319,6 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and speech model
     const deleteChatBtn = target.querySelector('button[title="Delete active chat"]') as HTMLButtonElement;
     deleteChatBtn.click();
     expect(onDeleteSession).toHaveBeenCalledWith('c2');
-
-    const authorBtn = Array.from(target.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('@TechyCSR')
-    ) as HTMLButtonElement;
-    authorBtn.click();
-    expect(onOpenUrl).toHaveBeenCalledWith('https://techycsr.dev');
-
-    const xBtn = Array.from(target.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('@OpenCluely')
-    ) as HTMLButtonElement;
-    xBtn.click();
-    expect(onOpenUrl).toHaveBeenCalledWith('https://x.com/OpenCluely');
 
     unmount(instance);
     target.remove();
@@ -380,12 +355,6 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and speech model
           status: 'downloading',
           error: null,
         },
-        githubStats: {
-          stars: 1229,
-          downloads: 10626,
-          forks: 289,
-          repoUrl: 'https://github.com/TechyCSR/OpenCluely',
-        },
         logs: [
           { id: 1, timestampMs: 1700000000000, level: 'ERROR', source: 'ai::router', message: 'test err' },
         ],
@@ -408,10 +377,9 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and speech model
     flushSync();
 
     expect(target.querySelector('button[title="Start from the Onboarding setup screen"]')).toBeNull();
-    const starsBtn = target.querySelector('button[title="Star TechyCSR/OpenCluely on GitHub"]') as HTMLButtonElement;
-    expect(starsBtn.textContent).toContain('1,229');
+    const starsBtn = target.querySelector('button[title="Open CueCloser on GitHub"]') as HTMLButtonElement;
     starsBtn.click();
-    expect(onOpenUrl).toHaveBeenCalledWith('https://github.com/TechyCSR/OpenCluely');
+    expect(onOpenUrl).toHaveBeenCalledWith(PROJECT_URL);
 
     const resetBtn = target.querySelector('button[title="Reset all settings to default values"]') as HTMLButtonElement;
     resetBtn.click();
@@ -429,7 +397,7 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and speech model
     expect(infoBtn).not.toBeNull();
     infoBtn.click();
     flushSync();
-    expect(target.textContent).toContain('turn speech into text on your PC as people speak, with no API cost');
+    expect(target.textContent).toContain('turns speech into text on your PC as people speak, with no API cost');
 
     const pauseBtn = Array.from(target.querySelectorAll('button')).find((b) =>
       b.textContent?.includes('Pause')
@@ -448,10 +416,8 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and speech model
     logsTab.click();
     flushSync();
     expect(onRefreshLogs).toHaveBeenCalledTimes(1);
-    expect(target.textContent).toContain('Quick Start (0 to 10 Workflow)');
+    expect(target.textContent).toContain('Quick Start');
     expect(target.textContent).toContain('test err');
-    expect(target.textContent).toContain('@TechyCSR');
-    expect(target.textContent).toContain('@OpenCluely');
 
     const onboardingBtn = Array.from(target.querySelectorAll('button')).find((b) =>
       b.textContent?.includes('Start from Onboarding')
@@ -464,20 +430,13 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and speech model
     ) as HTMLButtonElement;
     aboutTab.click();
     flushSync();
-    expect(target.textContent).toContain('@OpenCluely V2');
-    expect(target.textContent).toContain('Author & Maintainer');
-    expect(target.textContent).toContain('Website · techycsr.dev');
-    const websiteBtn = Array.from(target.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Website · techycsr.dev')
-    ) as HTMLButtonElement;
-    websiteBtn.click();
-    expect(onOpenUrl).toHaveBeenCalledWith('https://techycsr.dev');
-
-    const xBtn = Array.from(target.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('@OpenCluely')
-    ) as HTMLButtonElement;
-    xBtn.click();
-    expect(onOpenUrl).toHaveBeenCalledWith('https://x.com/OpenCluely');
+    for (const credit of CREDITS) {
+      const btn = Array.from(target.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes(credit.name)
+      ) as HTMLButtonElement;
+      btn.click();
+      expect(onOpenUrl).toHaveBeenCalledWith(credit.url);
+    }
 
     unmount(instance);
     target.remove();
@@ -516,10 +475,10 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and speech model
     voiceTab.click();
     flushSync();
 
-    const engineBtn = Array.from(target.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('TinyASR (on this PC)')
+    const sourceBtn = Array.from(target.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Both (You + Speaker Audio)')
     ) as HTMLButtonElement;
-    engineBtn.click();
+    sourceBtn.click();
     flushSync();
     expect(target.querySelector('[role="listbox"]')).not.toBeNull();
 
@@ -778,7 +737,7 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and speech model
     flushSync();
 
     const headerCheckBtn = target.querySelector(
-      'button[title="Check for the latest OpenCluely version"]'
+      'button[title="Check for the latest CueCloser version"]'
     ) as HTMLButtonElement | null;
     expect(headerCheckBtn).not.toBeNull();
     expect(headerCheckBtn!.textContent).toContain('Check Updates');

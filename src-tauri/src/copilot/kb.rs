@@ -314,6 +314,24 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_example_business_is_complete() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/harbor-bookkeeping");
+        let kb = load_for(&dir, "corner-cafe.md").unwrap();
+        assert!(kb.warnings.is_empty(), "{:?}", kb.warnings);
+        assert!(kb.unfilled.is_empty(), "{:?}", kb.unfilled);
+        assert_eq!(kb.pricing.packages.len(), 3);
+        assert_eq!(kb.client_path(), Some("clients/corner-cafe.md"));
+
+        let known = kb.known_numbers("Client: Can you do 25% off?");
+        let check = |bullet: &str| kb.pricing.check_bullet(bullet, &known);
+        assert!(check("Growth is $449 per month.").is_ok());
+        assert!(check("Growth is $399 per month.").is_err());
+        assert!(check("Starter is $449 per month.").is_err());
+        assert!(check("You get 10% off if you pay 12 months in advance.").is_ok());
+        assert!(check("I can give you 25% off.").is_err());
+    }
+
+    #[test]
     fn loads_the_files_the_ai_needs_without_unfilled_lines() {
         let dir = TempKb::new();
         let kb = load(&dir.0).unwrap();

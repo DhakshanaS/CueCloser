@@ -1,27 +1,14 @@
-# Security Policy
+# Security
 
-OpenCluely handles local screen captures, microphone/loopback audio, **Windows Credential Manager** API keys, and signed app updates, so security and user privacy are non-negotiable.
+Please do not report security problems in a public issue. Use
+[GitHub's private report form](https://github.com/DhakshanaS/CueCloser/security/advisories/new).
 
-## Supported Versions
+Things that matter most here:
 
-| Version | Supported | Notes |
-| :--- | :--- | :--- |
-| **`2.0.x` (Latest on `main`)** | ✅ Yes | Active security fixes + signed auto-updates (`v2.0.4+`) |
-| `<= 2.0.3` / `v1` (`v1` branch) | ❌ No | Please upgrade to the latest release |
+- an API key, a prompt or a transcript in a log, file or request where it does not belong
+- a file from `clients/` that reaches a call with another client
+- text from a call or an AI reply that runs as code or HTML, or writes outside the call history of a
+  client file
+- a price or number that reaches a card although it is not in the knowledge base
 
----
-
-## Reporting a Vulnerability (Please Don't Drop It in Public Issues)
-
-If you find a security bug, such as:
-- HTML/Markdown XSS or UI injection inside the Answer Deck
-- API key leakage in logs, requests, or settings files
-- Auto-updater signature bypass (`Minisign` / `server.opencluely.techycsr.dev`)
-- Screen-capture / stealth leaks or privilege issues
-
-**Report it privately:**
-1. **Preferred:** Open a private report via GitHub Security Advisories:
-   [Report a Vulnerability](https://github.com/TechyCSR/OpenCluely/security/advisories/new)
-2. **Or email directly:** `csr.info.in@gmail.com` with clear repro steps, affected version, and proof of concept.
-
-We'll acknowledge reports within a few days, validate the root cause, ship a patch + release cleanly, and credit you if you want!
+Only the latest version on `main` gets fixes.

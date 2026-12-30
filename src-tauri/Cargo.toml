@@ -1,14 +1,14 @@
 [package]
-name = "opencluely"
-version = "2.1.0"
-description = "Sales Copilot: live call assistant built on OpenCluely V2 (Tauri v2 + Rust)"
-authors = ["TechyCSR", "OpenCluely Contributors"]
+name = "cuecloser"
+version = "1.0.0"
+description = "Live sales-call copilot: on-device speech recognition and reply cards from your own knowledge base"
+authors = ["DhakshanaS", "TechyCSR and the OpenCluely contributors"]
 license = "MIT"
 edition = "2024"
 rust-version = "1.92"
 
 [lib]
-name = "opencluely_lib"
+name = "cuecloser_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
@@ -29,14 +29,12 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 base64 = "0.22"
 sha2 = "0.10"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
-reqwest = { version = "0.13", features = ["json", "stream", "multipart"] }
+reqwest = { version = "0.13", features = ["json", "stream"] }
 eventsource-stream = "0.2"
 futures-util = "0.3"
-tokio-tungstenite = { version = "0.30", features = ["rustls-tls-native-roots"] }
-rustls = { version = "0.23", default-features = false, features = ["ring"] }
-# Streaming speech recognition (Sales Copilot). tinyasr is GPL-3.0-or-later, models included:
-# a binary that links it must be distributed under the GPL. Pinned to a reviewed commit.
-tinyasr = { git = "https://github.com/dkaraush/tinyasr", rev = "8bdecc4d2bdd3eb53f3c7961372f8b102ea86dd0" }
+# Streaming speech recognition on this PC. Pinned to a reviewed commit: the first one under
+# Apache-2.0. Commits before it are GPL-3.0-or-later, so do not move this pin back.
+tinyasr = { git = "https://github.com/dkaraush/tinyasr", rev = "ded454fb883c967cbb970a866170ada4b7f85fc9" }
 flate2 = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 tauri-plugin-updater = "2"
