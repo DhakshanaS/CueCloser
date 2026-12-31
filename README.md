@@ -14,6 +14,12 @@ Tauri v2 · Rust · Svelte 5 · on-device speech recognition · Windows 10/11
 [Build your knowledge base](docs/KNOWLEDGE_BASE_GUIDE.md) ·
 [Architecture](docs/ARCHITECTURE.md)
 
+<a href="docs/media/cuecloser-demo.mp4"><img src="docs/media/cuecloser-demo.webp" width="300" alt="CueCloser demo: a client asks for 25 percent off, one click brings up an answer card, and the price check replaces the wrong number" /></a>
+
+**[▶ Watch with sound](docs/media/cuecloser-demo.mp4)** (29 seconds)
+
+<sub>The app's real interface, showing the made-up example business. The video call and the "Generic AI" chat are drawn, and the wait for the answer is shortened.</sub>
+
 </div>
 
 ---
